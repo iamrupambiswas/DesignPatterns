@@ -1,138 +1,149 @@
-# Strategy Pattern
+# Strategy
 
-## Problem
-You need to support **multiple interchangeable algorithms/behaviors** for the same task — e.g. calculating shipping cost differently for `Standard`, `Express`, or `International` orders — and the choice should be easy to switch, extend, and test independently.
+> **In one line:** put each way of doing a job in its own class, then swap them freely.
 
-## Naive Solution
+## Real-life story
+At checkout you can pay by card, PayPal, or UPI. The shop only needs to say "pay."
+
+## The problem
 ```java
-public class ShippingCalculator {
+if (type.equals("CARD")) { /* card code */ }
+else if (type.equals("PAYPAL")) { /* PayPal code */ }
+else if (type.equals("UPI")) { /* UPI code */ }
+```
+Each new method makes this class longer. A mistake in one can break the others.
 
-    public double calculate(String type, double weight) {
-        if (type.equals("STANDARD")) {
-            return weight * 1.5;
-        } else if (type.equals("EXPRESS")) {
-            return weight * 3.0 + 5;
-        } else if (type.equals("INTERNATIONAL")) {
-            return weight * 5.0 + 20;
-        }
-        throw new IllegalArgumentException("Unknown type");
+## The fix
+| Role | In your code |
+|---|---|
+| Strategy | `PaymentStrategy` |
+| Real strategies | Credit card, PayPal, UPI |
+| User of the strategy (context) | `PaymentService` |
+
+## Code
+```java
+// PaymentStrategy.java
+public interface PaymentStrategy {
+    void pay(int amount);
+}
+
+// CreditCardPaymentStrategy.java
+public class CreditCardPaymentStrategy implements PaymentStrategy {
+    @Override
+    public void pay(int amount) {
+        System.out.println("Paid " + amount + " using Credit Card.");
+    }
+}
+
+// PaypalPaymentStrategy.java
+public class PaypalPaymentStrategy implements PaymentStrategy {
+    @Override
+    public void pay(int amount) {
+        System.out.println("Paid " + amount + " using PayPal.");
+    }
+}
+
+// UpiPaymentStrategy.java
+public class UpiPaymentStrategy implements PaymentStrategy {
+    @Override
+    public void pay(int amount) {
+        System.out.println("Paid " + amount + " using UPI.");
+    }
+}
+
+// PaymentService.java
+public class PaymentService {
+    PaymentStrategy paymentStrategy;
+
+    public PaymentService(PaymentStrategy paymentStrategy) {
+        this.paymentStrategy = paymentStrategy;
+    }
+
+    public void makePayment(int amount) {
+        paymentStrategy.pay(amount);
+    }
+}
+
+// Main.java
+public class Main {
+    public static void main(String[] args) {
+        PaymentService paymentService = new PaymentService(new PaypalPaymentStrategy());
+        paymentService.makePayment(100);
     }
 }
 ```
+Run it from the repo root:
+```bash
+javac -d /tmp/dp Behavioral/Strategy/PaymentSystem/*.java && java -cp /tmp/dp Main
+```
+Output:
+```text
+Paid 100 using PayPal.
+```
 
-## Why It Becomes Problematic
-- Every new shipping type means **editing this method again**, growing the if/else chain forever — violates the Open/Closed Principle.
-- All algorithms are crammed into **one class**, making it harder to test each in isolation (you're always testing through the branching logic).
-- Can't swap the algorithm at **runtime** cleanly, or configure it externally, without passing strings around and hoping they match.
-- Mixing multiple unrelated algorithms in one method makes the class harder to read as more branches pile up — a "switch statement smell."
+To use UPI, pass `new UpiPaymentStrategy()`. `PaymentService` does not change.
 
-## Pattern
-**Strategy**: define a family of algorithms, encapsulate each one in its own class implementing a common interface, and make them interchangeable — the client picks (or is given) a strategy at runtime, and calls it through the shared interface without knowing which concrete algorithm is running.
+## Second example: shipping
+Standard, express, and same-day shipping are three strategies.
 
-Key ideas:
-- Define a `Strategy` interface with one method representing "the algorithm."
-- Each concrete strategy implements that interface with its own logic.
-- The context class (or client) holds a reference to a `Strategy` and delegates to it — swapping strategies just means swapping the reference.
-
-## Java Implementation
 ```java
-// Strategy interface
+// ShippingStrategy.java
 public interface ShippingStrategy {
-    double calculate(double weight);
+    void shipPackage(String packageId);
 }
 
-// Concrete strategies
-public class StandardShipping implements ShippingStrategy {
-    public double calculate(double weight) {
-        return weight * 1.5;
+// ShippingService.java
+public class ShippingService {
+    private ShippingStrategy shippingStrategy;
+
+    public ShippingService(ShippingStrategy shippingStrategy) {
+        this.shippingStrategy = shippingStrategy;
+    }
+
+    public void shipPackage(String packageId) {
+        shippingStrategy.shipPackage(packageId);
     }
 }
 
-public class ExpressShipping implements ShippingStrategy {
-    public double calculate(double weight) {
-        return weight * 3.0 + 5;
-    }
-}
-
-public class InternationalShipping implements ShippingStrategy {
-    public double calculate(double weight) {
-        return weight * 5.0 + 20;
+// Main.java
+public class Main {
+    public static void main(String[] args) {
+        ShippingService shippingService = new ShippingService(new ExpressShippingStrategy());
+        shippingService.shipPackage("12345");
     }
 }
 ```
+Run it from the repo root:
+```bash
+javac -sourcepath . -d /tmp/dp Behavioral/Strategy/ShippingSystem/*.java && java -cp /tmp/dp Behavioral.Strategy.ShippingSystem.Main
+```
+Output:
+```text
+Shipping package 12345 with express shipping.
+```
 
+## In Java and Spring
+- Java: pass a `Comparator` to `list.sort(...)` to choose how to sort.
+- Spring Security: `PasswordEncoder` has several password-hashing choices.
+- A short strategy can be a lambda:
 ```java
-// Context — delegates to whichever strategy it's given
-public class ShippingCalculator {
-    private final ShippingStrategy strategy;
-
-    public ShippingCalculator(ShippingStrategy strategy) {
-        this.strategy = strategy;
-    }
-
-    public double calculate(double weight) {
-        return strategy.calculate(weight); // no idea which concrete strategy this is
-    }
-}
+PaymentService cash = new PaymentService(amount -> System.out.println("Paid " + amount + " in cash."));
 ```
 
-Usage:
-```java
-ShippingCalculator calculator = new ShippingCalculator(new ExpressShipping());
-double cost = calculator.calculate(4.0); // 3.0*4 + 5 = 17.0
+## When to use it
+- **Use it** when there are several ways to do one job.
+- **Avoid it** when there is only one way, or a tiny `if` is clear.
 
-// Swap the algorithm entirely by swapping the strategy — no branching logic touched
-ShippingCalculator intlCalculator = new ShippingCalculator(new InternationalShipping());
-```
-Adding a new shipping type is just a new class implementing `ShippingStrategy` — zero changes to `ShippingCalculator` or any existing strategy.
+## Remember
+- "Many ways to do the same thing" means Strategy.
+- The caller normally chooses the strategy.
+- Strategy uses composition: a class **has** a strategy.
 
-## Real Spring Example
-Spring Security's `PasswordEncoder` is a textbook Strategy: the interface defines "encode/verify a password," and you can plug in `BCryptPasswordEncoder`, `Argon2PasswordEncoder`, or others interchangeably. A common application-level example — pluggable discount strategies:
+## Interview questions
+**Strategy or State?** Strategy is usually chosen from outside, and strategies do not know each other. State changes as the object moves through its life.
 
-```java
-public interface DiscountStrategy {
-    double applyDiscount(double price);
-}
+**Strategy or Template Method?** Strategy swaps a whole behavior with composition. Template Method changes some steps with inheritance.
 
-@Component("regularDiscount")
-public class RegularDiscount implements DiscountStrategy {
-    public double applyDiscount(double price) { return price; }
-}
+**Does Strategy remove every `if`?** No. Something must still choose. Put that choice in one place, such as a factory or Spring map.
 
-@Component("premiumDiscount")
-public class PremiumDiscount implements DiscountStrategy {
-    public double applyDiscount(double price) { return price * 0.9; }
-}
-
-@Component("blackFridayDiscount")
-public class BlackFridayDiscount implements DiscountStrategy {
-    public double applyDiscount(double price) { return price * 0.5; }
-}
-```
-```java
-@Service
-public class PricingService {
-
-    private final Map<String, DiscountStrategy> strategies;
-
-    // Spring injects ALL DiscountStrategy beans, keyed by bean name
-    public PricingService(Map<String, DiscountStrategy> strategies) {
-        this.strategies = strategies;
-    }
-
-    public double getPrice(double basePrice, String customerTier) {
-        DiscountStrategy strategy = strategies.getOrDefault(customerTier + "Discount", strategies.get("regularDiscount"));
-        return strategy.applyDiscount(basePrice);
-    }
-}
-```
-```java
-double finalPrice = pricingService.getPrice(100.0, "premium"); // 90.0
-```
-Same Strategy idea as the Factory example earlier, but the emphasis here is different: Factory is about **which object to create**; Strategy is about **which algorithm/behavior to run** — often the two combine naturally, as they do here, where Spring's DI picks the right strategy at runtime with zero if/else chains.
-
-## When NOT to Use It
-- When there's really only **one algorithm**, and no realistic need for alternatives — the interface + concrete class ceremony is unnecessary indirection.
-- When the "algorithms" are trivially simple (a one-line difference) — a simple parameter or enum-based switch may be clearer than a full class hierarchy.
-- When strategies need to share a lot of **common state or helper logic** — if every concrete strategy ends up duplicating the same setup code, consider a Template Method (shared skeleton with overridable steps) instead.
-- When the choice of strategy **never actually changes at runtime** and is effectively fixed at compile time — hardcoding the one behavior directly may be simpler than the indirection Strategy introduces.
+**Which principle does it show?** Open/Closed: add a class without editing the service.

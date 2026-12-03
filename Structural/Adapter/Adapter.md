@@ -1,137 +1,115 @@
-# Adapter Pattern
+# Adapter
 
-## Problem
-You have an existing class (yours, or a third-party library) with an **incompatible interface** from what your code expects — e.g. your app expects a `PaymentProcessor` interface, but the payment library gives you a `LegacyPaymentGateway` with completely different method names/signatures. You can't change the library's code, and you don't want to rewrite your app around it.
+> **In one line:** make two things that do not fit work together.
 
-## Naive Solution
+## Real-life story
+Your Indian charger does not fit a US socket. A travel adapter sits between them. Neither one changes.
+
+## The problem
+Your app calls `processPayment()`. The old service only has `makePayment()`.
 ```java
-public class OrderService {
-
-    private final LegacyPaymentGateway legacyGateway = new LegacyPaymentGateway();
-
-    public void checkout(double amount) {
-        // forced to use the library's awkward API directly, everywhere
-        legacyGateway.initTransaction();
-        legacyGateway.setAmountInCents((int) (amount * 100));
-        legacyGateway.executePayment();
-    }
-}
+PaymentProcessor p = new OldPayService(); // does not compile
 ```
+You may not be allowed to edit the old service.
 
-## Why It Becomes Problematic
-- `OrderService` is now **tightly coupled** to `LegacyPaymentGateway`'s specific, awkward API (cents instead of dollars, multi-step init/execute calls).
-- If you ever swap payment providers, or want to support multiple ones, you have to rewrite every place that calls the legacy API directly.
-- Business logic gets polluted with **adaptation code** (unit conversions, step ordering) mixed in with actual order logic.
-- Hard to unit test `OrderService` in isolation — you can't easily mock `LegacyPaymentGateway`'s clunky, stateful API.
+## The fix
+| Role | In your code |
+|---|---|
+| What the app wants (target) | `PaymentProcessor` |
+| What you have (adaptee) | `OldPayService` |
+| The translator (adapter) | `PaymentAdapter` |
 
-## Pattern
-**Adapter**: convert the interface of a class into another interface clients expect, letting incompatible classes work together without modifying either side.
-
-Key ideas:
-- Define the interface your code actually wants to use (the "target").
-- Write an Adapter class that implements the target interface and internally translates calls to the incompatible class (the "adaptee").
-- Client code depends only on the target interface — never touches the adaptee directly.
-
-## Java Implementation
+## Code
 ```java
-// The interface your application actually wants
+// PaymentProcessor.java
 public interface PaymentProcessor {
-    void pay(double amountInDollars);
+    void processPayment(double amount);
 }
 
-// The incompatible third-party/legacy class you can't change
-public class LegacyPaymentGateway {
-    public void initTransaction() { System.out.println("Transaction initialized"); }
-    public void setAmountInCents(int cents) { System.out.println("Amount set: " + cents + " cents"); }
-    public void executePayment() { System.out.println("Payment executed"); }
+// OldPayService.java
+public class OldPayService {
+    void makePayment(double amount) {
+        System.out.println("Processing payment of $" + amount + " using OldPayService.");
+    }
 }
-```
 
-```java
-// Adapter bridges the gap
-public class LegacyPaymentAdapter implements PaymentProcessor {
+// PaymentAdapter.java
+public class PaymentAdapter implements PaymentProcessor {
+    private OldPayService oldPayService;
 
-    private final LegacyPaymentGateway legacyGateway;
-
-    public LegacyPaymentAdapter(LegacyPaymentGateway legacyGateway) {
-        this.legacyGateway = legacyGateway;
+    public PaymentAdapter(OldPayService oldPayService) {
+        this.oldPayService = oldPayService;
     }
 
     @Override
-    public void pay(double amountInDollars) {
-        legacyGateway.initTransaction();
-        legacyGateway.setAmountInCents((int) Math.round(amountInDollars * 100));
-        legacyGateway.executePayment();
+    public void processPayment(double amount) {
+        oldPayService.makePayment(amount);
+    }
+}
+
+// Main.java
+public class Main {
+    public static void main(String[] args) {
+        OldPayService oldPayService = new OldPayService();
+        PaymentProcessor paymentProcessor = new PaymentAdapter(oldPayService);
+        paymentProcessor.processPayment(100.0);
     }
 }
 ```
-
-Usage:
-```java
-PaymentProcessor processor = new LegacyPaymentAdapter(new LegacyPaymentGateway());
-
-public class OrderService {
-    private final PaymentProcessor processor;
-
-    public OrderService(PaymentProcessor processor) {
-        this.processor = processor;
-    }
-
-    public void checkout(double amount) {
-        processor.pay(amount); // clean, simple, decoupled from legacy details
-    }
-}
+Run it from the repo root:
+```bash
+javac -d /tmp/dp Structural/Adapter/PaymentProcessor/*.java && java -cp /tmp/dp Main
 ```
-`OrderService` now only knows about `PaymentProcessor` — swapping to Stripe, PayPal, or any other provider just means writing a new adapter, with zero changes to business logic.
-
-## Real Spring Example
-Spring's own `HandlerAdapter` is a textbook example — it lets `DispatcherServlet` invoke wildly different types of controllers (`@Controller` methods, `HttpRequestHandler`, legacy `Controller` interface implementations) through one uniform interface:
-
-```java
-public interface HandlerAdapter {
-    boolean supports(Object handler);
-    ModelAndView handle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception;
-}
+Output:
+```text
+Processing payment of $100.0 using OldPayService.
 ```
-`DispatcherServlet` doesn't know or care whether a handler is an annotated `@Controller` method or an old-style `Controller` implementation — it just asks each registered `HandlerAdapter`: "do you support this?" and delegates accordingly.
 
-A more everyday example: adapting a third-party SMS library into your app's own interface:
+## Second example: printer
+`PrinterAdapter` lets a `LegacyPrinter` be used as a `Printer`. Here both methods are called `print()`, but the **types** still do not match.
+
 ```java
-public interface SmsSender {
-    void send(String phoneNumber, String message);
-}
+// PrinterAdapter.java
+public class PrinterAdapter implements Printer{
+    private LegacyPrinter legacyPrinter;
 
-@Component
-public class TwilioSmsAdapter implements SmsSender {
-
-    private final TwilioClient twilioClient; // third-party class, incompatible API
-
-    public TwilioSmsAdapter(TwilioClient twilioClient) {
-        this.twilioClient = twilioClient;
+    public PrinterAdapter(LegacyPrinter legacyPrinter) {
+        this.legacyPrinter = legacyPrinter;
     }
 
     @Override
-    public void send(String phoneNumber, String message) {
-        twilioClient.buildMessage()
-                .to(phoneNumber)
-                .body(message)
-                .dispatch(); // Twilio's own fluent API, hidden behind our interface
+    public void print() {
+        legacyPrinter.print();
     }
 }
 ```
-```java
-@Service
-public class NotificationService {
-    private final SmsSender smsSender; // depends only on OUR interface
-
-    public NotificationService(SmsSender smsSender) {
-        this.smsSender = smsSender;
-    }
-}
+Run it from the repo root:
+```bash
+javac -sourcepath . -d /tmp/dp Structural/Adapter/Printer/*.java && java -cp /tmp/dp Structural.Adapter.Printer.Main
+```
+Output:
+```text
+Printing using Legacy Printer...
 ```
 
-## When NOT to Use It
-- When you **own both sides** of the interface mismatch — just change one of them to match, instead of adding an adapter layer.
-- When there's only **one implementation ever**, and no real chance of swapping providers — the adapter is speculative abstraction with no payoff.
-- When the interfaces are **almost identical already** — a thin adapter that just renames one method isn't adding value, it's noise.
-- When adaptation logic is complex enough that it hides **real behavioral differences** (not just interface shape) — silently adapting can mask bugs; sometimes it's better to surface the difference explicitly than paper over it.
+## In Java and Spring
+- Java: `InputStreamReader` turns a byte stream into a character reader.
+- Spring MVC: `HandlerAdapter` lets Spring call many kinds of controllers in one way.
+
+## When to use it
+- **Use it** with old code or an outside library that you cannot change.
+- **Avoid it** when you own both sides and can simply rename the method.
+
+## Remember
+- It **changes the interface**. It should not add business rules.
+- It is usually added **after** the mismatch exists.
+- Keep it thin: translate and pass the call on.
+
+## Interview questions
+**Object adapter or class adapter?** An object adapter holds the old object, as yours does. A class adapter inherits from it. Java prefers the first because a class can extend only one class.
+
+**Adapter or Decorator?** Adapter changes the interface. Decorator keeps it and adds behavior.
+
+**Adapter or Facade?** Adapter makes one thing fit an expected interface. Facade makes many things simpler.
+
+**Where would you use it?** Around payment or SMS providers, so one can be replaced without changing the app.

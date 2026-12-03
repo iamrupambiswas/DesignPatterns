@@ -1,155 +1,186 @@
-# Observer Pattern
+# Observer
 
-## Problem
-You need multiple parts of your system to **react when something happens** — e.g. when an `Order` is placed, you need to update inventory, send a confirmation email, and notify the shipping system — without the `Order` class having to know the details of every single thing that should happen afterward.
+> **In one line:** when one thing changes, everyone who signed up is told.
 
-## Naive Solution
+## Real-life story
+You subscribe to a YouTube channel. A new video comes out, and every subscriber gets a message.
+
+## The problem
 ```java
-public class OrderService {
-
-    private final InventoryService inventoryService = new InventoryService();
-    private final EmailService emailService = new EmailService();
-    private final ShippingService shippingService = new ShippingService();
-
-    public void placeOrder(Order order) {
-        // ... core order logic ...
-
-        inventoryService.updateStock(order);
-        emailService.sendConfirmation(order);
-        shippingService.scheduleDelivery(order);
-    }
+void placeOrder(String id) {
+    email.send(id);
+    sms.send(id);
+    inventory.update(id); // every new reaction edits this class
 }
 ```
 
-## Why It Becomes Problematic
-- `OrderService` is **tightly coupled** to every interested party — adding a new reaction (e.g. "log to analytics") means editing `OrderService` directly, again and again.
-- `OrderService` shouldn't need to know or care *who* is interested in "order placed" events — that's mixing core business logic with unrelated side-effect orchestration.
-- Hard to add or remove reactions dynamically (e.g. per environment, per feature flag) without touching the core class.
-- Testing `placeOrder()` drags in all its dependents' behavior, even when you only want to test the core order logic itself.
+## The fix
+| Role | Order example | YouTube example |
+|---|---|---|
+| Sender (subject) | `OrderService` | `YoutubeChannel` |
+| Listener interface | `OrderObserver` | `Subscriber` |
+| Listeners | Email, SMS, Inventory | `User` |
 
-## Pattern
-**Observer**: define a one-to-many dependency between objects, so that when one object (the **subject**) changes state or an event occurs, all its dependents (**observers**) are notified automatically — the subject doesn't need to know anything about them beyond a common interface.
-
-Key ideas:
-- The subject keeps a list of observers and exposes `subscribe()`/`unsubscribe()` methods.
-- Observers implement a common interface with an `update()`/`onEvent()` method.
-- When something happens, the subject loops through its observers and notifies each — completely decoupled from what each observer actually does.
-
-## Java Implementation
+## Code: order system
 ```java
-// Observer interface
+// OrderObserver.java
 public interface OrderObserver {
-    void onOrderPlaced(Order order);
+    void notifyOrderPlaced(String orderId);
 }
 
-// Concrete observers
-public class InventoryObserver implements OrderObserver {
-    public void onOrderPlaced(Order order) {
-        System.out.println("Updating stock for " + order.getProductId());
+// EmailNotifier.java
+public class EmailNotifier implements OrderObserver {
+    @Override
+    public void notifyOrderPlaced(String orderId) {
+        System.out.println("EmailNotifier: Order placed with ID: " + orderId);
     }
+    
 }
 
-public class EmailObserver implements OrderObserver {
-    public void onOrderPlaced(Order order) {
-        System.out.println("Sending confirmation email for order " + order.getId());
-    }
-}
-
-public class ShippingObserver implements OrderObserver {
-    public void onOrderPlaced(Order order) {
-        System.out.println("Scheduling delivery for order " + order.getId());
-    }
-}
-```
-
-```java
-// Subject — manages observers, has NO idea what they actually do
+// OrderService.java
 public class OrderService {
-    private final List<OrderObserver> observers = new ArrayList<>();
+    List<OrderObserver> observers = new ArrayList<>();
 
-    public void subscribe(OrderObserver observer) {
+    void registerObserver(OrderObserver observer) {
         observers.add(observer);
     }
 
-    public void unsubscribe(OrderObserver observer) {
+    void removeObserver(OrderObserver observer) {
         observers.remove(observer);
     }
 
-    public void placeOrder(Order order) {
-        // ... core order logic ...
-
+    void notifyObservers(String orderId) {
         for (OrderObserver observer : observers) {
-            observer.onOrderPlaced(order); // notify everyone, generically
+            observer.notifyOrderPlaced(orderId);
         }
     }
+
+    public void placeOrder(String orderId) {
+        System.out.println("OrderService: Placing order with ID: " + orderId);
+        notifyObservers(orderId);
+    }
+}
+
+// Main.java
+public class Main {
+    public static void main(String[] args) {
+        OrderService orderService = new OrderService();
+        OrderObserver emailNotifier = new EmailNotifier();
+        OrderObserver smsNotifier = new SmsNotifier();
+        OrderObserver inventoryService = new InventoryService();
+        orderService.registerObserver(emailNotifier);
+        orderService.registerObserver(smsNotifier);
+        orderService.registerObserver(inventoryService);
+        orderService.placeOrder("12345");
+    }
 }
 ```
+Run it from the repo root:
+```bash
+javac -sourcepath . -d /tmp/dp Behavioral/Observer/OrderNotificationSystem/*.java && java -cp /tmp/dp Behavioral.Observer.OrderNotificationSystem.Main
+```
+Output:
+```text
+OrderService: Placing order with ID: 12345
+EmailNotifier: Order placed with ID: 12345
+SmsNotifier: Order placed with ID: 12345
+InventoryService: Order placed with ID: 12345
+```
 
-Usage:
+`SmsNotifier` and `InventoryService` look like `EmailNotifier`.
+
+## Second example: YouTube
 ```java
-OrderService orderService = new OrderService();
-orderService.subscribe(new InventoryObserver());
-orderService.subscribe(new EmailObserver());
-orderService.subscribe(new ShippingObserver());
+// Subscriber.java
+public interface Subscriber {
+    void update(String message);
+}
 
-orderService.placeOrder(new Order("order-1", "SKU-001"));
-// All three observers react — OrderService never referenced their concrete classes
+// YoutubeChannel.java
+public class YoutubeChannel implements Channel {
+    private List<Subscriber> subscribers = new ArrayList<>();
+    private String latestVideo;
+
+    @Override
+    public void subscribe(Subscriber subscriber) {
+        subscribers.add(subscriber);
+    }
+
+    @Override
+    public void unsubscribe(Subscriber subscriber) {
+        subscribers.remove(subscriber);
+    }
+
+    @Override
+    public void notifySubscribers() {
+        for (Subscriber subscriber : subscribers) {
+            subscriber.update(latestVideo);
+        }
+    }
+
+    public void uploadVideo(String videoTitle) {
+        this.latestVideo = videoTitle;
+
+        System.out.println(
+            "\nNew video uploaded: " + videoTitle
+        );
+
+        notifySubscribers();
+    }
+    
+}
+
+// Main.java
+public class Main {
+    public static void main(String[] args) {
+        YoutubeChannel channel = new YoutubeChannel();
+
+        User user1 = new User("Alice");
+        User user2 = new User("Bob");
+
+        channel.subscribe(user1);
+        channel.subscribe(user2);
+
+        channel.uploadVideo("Design Patterns in Java");
+    }
+}
 ```
-Adding an `AnalyticsObserver` later is just one new class + one `subscribe()` call — zero changes to `OrderService`.
+Run it from the repo root:
+```bash
+javac -d /tmp/dp Behavioral/Observer/YoutubeNotificationSystem/*.java && java -cp /tmp/dp Main
+```
+Output:
+```text
+New video uploaded: Design Patterns in Java
+Alice received notification: Design Patterns in Java
+Bob received notification: Design Patterns in Java
+```
 
-## Real Spring Example
-Spring has **first-class support for Observer** via its application event system — no manual observer list needed:
-
+## In Java and Spring
+- Java: Swing button listeners. The old `java.util.Observable` is deprecated.
+- Spring: publish with `ApplicationEventPublisher`; listen with `@EventListener`.
 ```java
-// The "event" — equivalent to what the subject notifies about
-public class OrderPlacedEvent {
-    private final Order order;
+publisher.publishEvent(new OrderPlaced("12345"));
 
-    public OrderPlacedEvent(Order order) {
-        this.order = order;
-    }
-
-    public Order getOrder() { return order; }
-}
+@EventListener
+void sendEmail(OrderPlaced event) { /* ... */ }
 ```
-```java
-@Service
-public class OrderService {
 
-    private final ApplicationEventPublisher eventPublisher; // Spring's built-in "subject"
+## When to use it
+- **Use it** when several parts react to one event.
+- **Avoid it** when there is one fixed reaction. Call it directly.
 
-    public OrderService(ApplicationEventPublisher eventPublisher) {
-        this.eventPublisher = eventPublisher;
-    }
+## Remember
+- Unsubscribe, or old listeners may never be removed from memory.
+- In your code, calls happen one after another. A slow listener delays the rest; an exception stops them.
+- Removing a listener while looping over an `ArrayList` can cause `ConcurrentModificationException`. `CopyOnWriteArrayList` can help.
+- Spring listeners also run on the same thread unless made asynchronous.
 
-    public void placeOrder(Order order) {
-        // ... core order logic ...
-        eventPublisher.publishEvent(new OrderPlacedEvent(order)); // notify, no idea who's listening
-    }
-}
-```
-```java
-// Observers — just annotate a method, Spring wires up the subscription automatically
-@Component
-public class InventoryListener {
-    @EventListener
-    public void onOrderPlaced(OrderPlacedEvent event) {
-        System.out.println("Updating stock for " + event.getOrder().getProductId());
-    }
-}
+## Interview questions
+**Push or pull?** Push sends the data, as yours does. Pull sends a signal and the listener asks for data.
 
-@Component
-public class EmailListener {
-    @EventListener
-    public void onOrderPlaced(OrderPlacedEvent event) {
-        System.out.println("Sending confirmation email for " + event.getOrder().getId());
-    }
-}
-```
-`OrderService` publishes an event and moves on — it has zero references to `InventoryListener` or `EmailListener`. Spring's `ApplicationEventPublisher` + `@EventListener` **is** the Observer pattern, built into the framework; you can even make listeners `@Async` or `@TransactionalEventListener(phase = AFTER_COMMIT)` for more control over when/how they fire.
+**Observer or Pub/Sub?** In Observer, the subject holds its listeners. In Pub/Sub, a broker such as Kafka sits between them.
 
-## When NOT to Use It
-- When there's only **one, tightly-coupled reaction** that will always happen together with the triggering action — a direct method call is simpler and easier to trace than an event/observer indirection.
-- When the **order of execution matters strictly** and must be guaranteed — plain observer notification order isn't always obvious or guaranteed (especially with Spring's async/event listeners), so critical sequencing may need explicit orchestration instead.
-- When debugging "what triggers what" becomes hard to follow — event-driven flows can obscure the call chain, making it harder to trace a bug back to its root cause compared to straightforward method calls.
-- When observers need to **return a value or fail the operation itself** (e.g. validation that should block the action) — Observer is meant for one-way notification of "this happened," not for a synchronous request/response or approval flow.
+**What if a listener fails?** Catch and log its error so the others continue, or use a reliable queue if the message must not be lost.
+
+**Observer or Mediator?** Observer broadcasts an event. Mediator manages how several objects work together.

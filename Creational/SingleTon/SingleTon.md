@@ -1,106 +1,139 @@
-# Singleton Pattern
+# Singleton
 
-## Problem
-You need exactly **one** instance of a class across the whole application — e.g. a config manager, a connection pool, a logger — and every part of the code should talk to the *same* instance.
+> **In one line:** a class allows only one object of itself, and everyone shares it.
 
-## Naive Solution
+## Real-life story
+A country has one president at a time. Everyone who says "the president" means the same person.
+
+## The problem
 ```java
-public class ConfigManager {
-    public ConfigManager() {
-        // loads config from file
+CacheService a = new CacheService(); // connects
+CacheService b = new CacheService(); // connects again, with separate data
+```
+Something saved through `a` cannot be found through `b`, and we paid for two connections.
+
+## The fix
+1. Make the constructor `private`, so nobody else can call `new`.
+2. Keep the only object in a `static` field.
+3. Give it out through a `static` method.
+
+## Code
+```java
+// CacheService.java
+public class CacheService {
+    private CacheService() {
+        System.out.println("Cache service connected!");
+    }
+
+    private static final CacheService INSTANCE = new CacheService();
+
+    public static CacheService getInstance() {
+        return INSTANCE;
+    }
+
+    public <T> void cacheIt(T value) {
+        System.out.println("Cached value: " + value);
+    }
+}
+
+// Main.java
+public class Main {
+    public static void main(String[] args) {
+
+        CacheService cacheService = CacheService.getInstance();
+        cacheService.cacheIt("Rupam Biswas");
     }
 }
 ```
-Anyone can do `new ConfigManager()` anywhere, anytime.
+Run it from the repo root:
+```bash
+javac -d /tmp/dp Creational/SingleTon/*.java && java -cp /tmp/dp Main
+```
+Output:
+```text
+Cache service connected!
+Cached value: Rupam Biswas
+```
 
-## Why It Becomes Problematic
-- Multiple instances → inconsistent state (each one might load config differently, or waste memory/resources reopening connections).
-- No central control over creation — you can't guarantee "only one" exists.
-- In multithreaded code, two threads could each create their own instance, defeating the purpose entirely.
+`Logger.java` in this folder is a second example built the same way. Calling `Logger.getInstance()` twice gives the same object, so `logger1 == logger2` is `true`.
 
-## Pattern
-**Singleton**: restrict instantiation of a class to one single instance, and provide a global access point to it.
+## Other ways to write it
+Your code is **eager**: Java makes the object when the class is first initialized. It is already thread-safe. These versions are not in the folder, but interviewers ask about them.
 
-Key ideas:
-- Make the constructor `private`.
-- Store the single instance in a `private static` field.
-- Expose it via a `public static getInstance()` method.
-
-## Java Implementation
-
-### Simple (not thread-safe)
+**Holder (lazy):** the object is made on the first `getInstance()` call.
 ```java
-public class ConfigManager {
-    private static ConfigManager instance;
+public class CacheService {
+    private CacheService() {}
 
-    private ConfigManager() {
-        // private constructor blocks external "new"
+    private static class Holder {
+        private static final CacheService INSTANCE = new CacheService();
     }
 
-    public static ConfigManager getInstance() {
+    public static CacheService getInstance() {
+        return Holder.INSTANCE;
+    }
+}
+```
+
+**Double-checked locking (lazy):** `volatile` is required. Without it, another thread may see a half-built object.
+```java
+public class CacheService {
+    private static volatile CacheService instance;
+
+    private CacheService() {}
+
+    public static CacheService getInstance() {
         if (instance == null) {
-            instance = new ConfigManager();
+            synchronized (CacheService.class) {
+                if (instance == null) {
+                    instance = new CacheService();
+                }
+            }
         }
         return instance;
     }
 }
 ```
 
-### Thread-safe & lazy (recommended: initialization-on-demand holder)
+**Enum (safest):** Java itself protects it from reflection and serialization.
 ```java
-public class ConfigManager {
-
-    private ConfigManager() {
-    }
-
-    private static class Holder {
-        private static final ConfigManager INSTANCE = new ConfigManager();
-    }
-
-    public static ConfigManager getInstance() {
-        return Holder.INSTANCE;
-    }
-}
-```
-The JVM guarantees the `Holder` class (and thus `INSTANCE`) is initialized only once, lazily, and thread-safely — no `synchronized` keyword needed.
-
-### Enum Singleton (simplest, serialization-safe)
-```java
-public enum ConfigManager {
+public enum CacheService {
     INSTANCE;
 
-    public void loadConfig() {
-        // ...
+    public <T> void cacheIt(T value) {
+        System.out.println("Cached value: " + value);
     }
 }
-// usage: ConfigManager.INSTANCE.loadConfig();
+// CacheService.INSTANCE.cacheIt("hello");
 ```
 
-## Real Spring Example
-You rarely write a manual singleton in Spring — the **container does it for you**.
+| Version | Lazy? | Thread-safe? | Pick it when |
+|---|---|---|---|
+| Eager (yours) | No | Yes | Creating the object is cheap |
+| Holder | Yes | Yes | You want lazy loading |
+| Double-checked | Yes | Yes, with `volatile` | Mostly for interviews |
+| Enum | No | Yes | You want the strongest protection |
 
-```java
-@Service
-public class PaymentService {
-    // Spring creates ONE instance of this bean by default
-    // and injects the same instance everywhere it's needed.
-}
-```
-```java
-@Component
-public class OrderController {
+## In Java and Spring
+- Java: `Runtime.getRuntime()`.
+- Spring: beans are singletons by default, meaning one object **per Spring container**.
 
-    private final PaymentService paymentService;
+## When to use it
+- **Use it** when the app must share one object, such as a cache or a logger.
+- **Avoid it** when you only want easy access to something. It becomes a global variable and makes testing hard.
 
-    public OrderController(PaymentService paymentService) {
-        this.paymentService = paymentService; // same shared instance
-    }
-}
-```
-By default, every `@Component`, `@Service`, `@Repository` bean has **singleton scope** (`@Scope("singleton")` is implicit). Spring manages the lifecycle, so you don't need private constructors or `getInstance()` — dependency injection replaces the classic pattern.
+## Remember
+- One Singleton per class loader, not one per computer. Ten servers have ten objects.
+- Only one object does not mean its data is thread-safe. Protect any data that changes.
+- Reflection, serialization, and cloning can break a normal Singleton.
 
-## When NOT to Use It
-- When the "shared instance" holds **mutable state** and is used across threads without synchronization — you get hard-to-debug race conditions.
-- When it's used as a disguised **global variable** to avoid passing dependencies properly — this hurts testability (hard to mock) and hides dependencies.
-- When you need **different configurations per context** (e.g. multi-tenant apps) — a true singleton can't vary per request/tenant.
-- In most Spring apps — let the container manage the scope instead of hand-rolling `getInstance()`.
+## Interview questions
+**How do you make it thread-safe?** Use eager, holder, double-checked locking with `volatile`, or enum.
+
+**Why check for null twice?** The first check skips the lock once the object exists. The second stops two waiting threads from both creating it.
+
+**How can it be broken?** Reflection can call the private constructor, and deserialization can create another object. Enum blocks both. A normal class can throw from its constructor and add `readResolve()`.
+
+**Singleton or a static class?** A Singleton is an object, so it can implement an interface and be passed around. A static class cannot.
+
+**Why do some people dislike it?** It hides what a class depends on and keeps data alive between tests. Passing the object in (dependency injection) avoids this.

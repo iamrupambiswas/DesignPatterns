@@ -1,140 +1,185 @@
-# Abstract Factory Pattern
+# Abstract Factory
 
-## Problem
-You need to create **families of related objects** that must be used together — e.g. UI components for different themes (`Light` vs `Dark`), or database drivers for different vendors (`MySQL` vs `PostgreSQL`: connection + query builder + transaction manager). Mixing pieces from different families (a `LightButton` with a `DarkCheckbox`) would be a bug.
+> **In one line:** a factory that makes a whole set of matching objects.
 
-## Naive Solution
+## Real-life story
+You buy a "Victorian" furniture set. The chair and sofa match. The shop never mixes in a modern sofa.
+
+## The problem
 ```java
-public class UIFactory {
+Chair chair = new VictorianChair();
+Sofa sofa = new ModernSofa(); // oops, they do not match
+```
+Nothing stops the mix-up.
 
-    public Button createButton(String theme) {
-        if (theme.equals("DARK")) return new DarkButton();
-        return new LightButton();
+## The fix
+| Role | In your code |
+|---|---|
+| Products | `Chair`, `Sofa` |
+| Abstract factory | `FurnitureFactory` |
+| Real factories | `ModernFurnitureFactory`, `VictorianFurnitureFactory` |
+| Client | `Application` |
+
+Choose the factory once. Everything it makes then matches.
+
+## Code
+```java
+// Chair.java
+public interface Chair {
+    void sitOn();
+}
+
+// Sofa.java
+public interface Sofa {
+    void loungeOn();
+}
+
+// FurnitureFactory.java
+public interface FurnitureFactory {
+    Chair createChair();
+    Sofa  createSofa();
+}
+
+// VictorianChair.java
+public class VictorianChair implements Chair{
+    @Override
+    public void sitOn() {
+        System.out.println("Sitting on an ornate velvet chair!");
+    }
+}
+
+// VictorianSofa.java
+public class VictorianSofa implements Sofa{
+    @Override
+    public void loungeOn() {
+        System.out.println("Lounging on a grand Victorian sofa!");
+    }
+}
+
+// VictorianFurnitureFactory.java
+public class VictorianFurnitureFactory implements FurnitureFactory {
+    
+    @Override
+    public Chair createChair() {
+        return new VictorianChair();
     }
 
-    public Checkbox createCheckbox(String theme) {
-        if (theme.equals("DARK")) return new DarkCheckbox();
-        return new LightCheckbox();
+    @Override
+    public Sofa createSofa() {
+        return new VictorianSofa();
     }
 }
-```
-Every caller passes `theme` around and calls both methods separately, hoping they stay consistent.
 
-## Why It Becomes Problematic
-- **Nothing enforces consistency** — a caller could accidentally request a `LightButton` and a `DarkCheckbox`, since each method is chosen independently.
-- The `theme` string/flag has to be threaded through every method call — easy to forget, easy to typo.
-- Adding a new family member (e.g. `Slider`) means editing this class again and again (Open/Closed Principle violation), same problem as the plain Factory.
-- As families grow (5-10 related components), the single factory class becomes a tangle of if/else per method.
+// Main.java
+class Application {
+    private Chair chair;
+    private Sofa sofa;
 
-## Pattern
-**Abstract Factory**: provide an interface for creating **families of related objects** without specifying their concrete classes — one factory object per family, guaranteeing everything it produces belongs together.
-
-Key ideas:
-- Define an abstract factory interface with one creation method per product type.
-- Each concrete factory (one per family) implements all methods, returning matching concrete products.
-- Client code depends only on the abstract factory + abstract products — picks *one* concrete factory, then gets a consistent family "for free."
-
-## Java Implementation
-```java
-// Abstract products
-public interface Button {
-    void render();
-}
-public interface Checkbox {
-    void render();
-}
-
-// Light family
-public class LightButton implements Button {
-    public void render() { System.out.println("Rendering light button"); }
-}
-public class LightCheckbox implements Checkbox {
-    public void render() { System.out.println("Rendering light checkbox"); }
-}
-
-// Dark family
-public class DarkButton implements Button {
-    public void render() { System.out.println("Rendering dark button"); }
-}
-public class DarkCheckbox implements Checkbox {
-    public void render() { System.out.println("Rendering dark checkbox"); }
-}
-```
-
-```java
-// Abstract factory
-public interface UIFactory {
-    Button createButton();
-    Checkbox createCheckbox();
-}
-
-// Concrete factories — each guarantees a matching family
-public class LightUIFactory implements UIFactory {
-    public Button createButton() { return new LightButton(); }
-    public Checkbox createCheckbox() { return new LightCheckbox(); }
-}
-
-public class DarkUIFactory implements UIFactory {
-    public Button createButton() { return new DarkButton(); }
-    public Checkbox createCheckbox() { return new DarkCheckbox(); }
-}
-```
-
-Usage:
-```java
-UIFactory factory = darkModeEnabled ? new DarkUIFactory() : new LightUIFactory();
-
-Button button = factory.createButton();
-Checkbox checkbox = factory.createCheckbox();
-button.render();
-checkbox.render();
-// Impossible to mix a DarkButton with a LightCheckbox — factory guarantees the family.
-```
-
-## Real Spring Example
-Spring's `JdbcTemplate`/`DataSource` ecosystem doesn't hand you a textbook Abstract Factory class, but the pattern shows up conceptually with **vendor-specific factory beans** — one factory per "family" of database-related objects:
-
-```java
-public interface DatabaseFactory {
-    DataSource createDataSource();
-    SqlDialect createDialect();
-}
-
-@Component
-@ConditionalOnProperty(name = "db.vendor", havingValue = "postgres")
-public class PostgresDatabaseFactory implements DatabaseFactory {
-    public DataSource createDataSource() { return new PostgresDataSource(); }
-    public SqlDialect createDialect() { return new PostgresDialect(); }
-}
-
-@Component
-@ConditionalOnProperty(name = "db.vendor", havingValue = "mysql")
-public class MySqlDatabaseFactory implements DatabaseFactory {
-    public DataSource createDataSource() { return new MySqlDataSource(); }
-    public SqlDialect createDialect() { return new MySqlDialect(); }
-}
-```
-```java
-@Service
-public class QueryService {
-
-    private final DatabaseFactory databaseFactory; // Spring injects the matching @ConditionalOnProperty bean
-
-    public QueryService(DatabaseFactory databaseFactory) {
-        this.databaseFactory = databaseFactory;
+    public Application(FurnitureFactory factory) {
+        this.chair = factory.createChair();
+        this.sofa = factory.createSofa();
     }
 
-    public void run() {
-        DataSource ds = databaseFactory.createDataSource();
-        SqlDialect dialect = databaseFactory.createDialect();
-        // ds and dialect are guaranteed to be from the SAME vendor
+    public void testFurniture() {
+        chair.sitOn();
+        sofa.loungeOn();
+    }
+}
+
+public class Main {
+    public static void main(String[] args) {
+
+        FurnitureFactory heritageBrand = new VictorianFurnitureFactory();
+        Application app2 = new Application(heritageBrand);
+        app2.testFurniture();
     }
 }
 ```
-Spring picks the right `DatabaseFactory` bean based on config (`db.vendor=postgres`), and everything downstream gets a consistent, matching family of objects — exactly the guarantee Abstract Factory is meant to provide.
+Run it from the repo root:
+```bash
+javac -sourcepath . -d /tmp/dp Creational/AbstractFactory/Furniture/*.java && java -cp /tmp/dp Creational.AbstractFactory.Furniture.Main
+```
+Output:
+```text
+Sitting on an ornate velvet chair!
+Lounging on a grand Victorian sofa!
+```
 
-## When NOT to Use It
-- When you only have **one product type** to create, not a family — plain Factory is simpler and sufficient.
-- When the "families" rarely grow or vary — the extra layer of abstraction (factory interface + N concrete factories) is unnecessary ceremony.
-- When adding a **new product type** to the family is more common than adding a new family — Abstract Factory makes this painful, since every concrete factory must implement the new method (violates Open/Closed in the other direction).
-- In small apps or scripts where DI/config-driven bean selection (like Spring profiles) already solves the "pick the right consistent implementation" problem without a hand-written factory hierarchy.
+The modern classes have the same shape.
+
+## Second example: cloud providers
+In `MultiCloudInfrastructureManager`, AWS makes EC2 + S3 + RDS. GCP makes Compute Engine + Cloud Storage + Cloud SQL.
+
+```java
+// CloudFactory.java
+public interface CloudFactory {
+    ComputerInstance getComputerInstance();
+    BlobStorage storeBlobStorage();
+    DatabaseInstance getDbInstance();
+}
+
+// AwsCloudFactory.java
+public class AwsCloudFactory implements CloudFactory{
+
+    @Override
+    public ComputerInstance getComputerInstance() {
+        return new Ec2();
+    }
+
+    @Override
+    public BlobStorage storeBlobStorage() {
+        return new S3();
+    }
+
+    @Override
+    public DatabaseInstance getDbInstance() {
+        return new Rds();
+    }
+    
+}
+```
+Run it from the repo root:
+```bash
+javac -sourcepath . -d /tmp/dp Creational/AbstractFactory/MultiCloudInfrastructureManager/*.java && java -cp /tmp/dp Creational.AbstractFactory.MultiCloudInfrastructureManager.Main
+```
+Output:
+```text
+You got an AWS EC2 instance!
+Storing the object in AWS S3 object storage!
+Storing your data in AWS RDS!
+You got an GCP computer instance!
+Storing the object in GCP Cloud Storage!
+Storing your data in GCP cloud sql!
+```
+
+## In Java and Spring
+- Java: one JDBC `Connection` makes matching `Statement` and `PreparedStatement` objects for its database.
+- Spring: use a profile to choose the factory.
+```java
+@Configuration
+class CloudConfig {
+    @Bean @Profile("aws")
+    CloudFactory aws() { return new AwsCloudFactory(); }
+
+    @Bean @Profile("gcp")
+    CloudFactory gcp() { return new GcpCloudFactory(); }
+}
+```
+
+## When to use it
+- **Use it** when objects must come from the same family.
+- **Avoid it** when you make one kind of object. Use Factory.
+
+## Remember
+- New **family** (Azure): easy. Add new classes.
+- New **product** (Table): hard. Every factory must change.
+- Keyword: **matching family**.
+
+## Interview questions
+**How is it different from Factory Method?** It makes several matching products through one factory object. Factory Method makes one product and relies on a subclass.
+
+**What is its biggest weakness?** Adding a new product means editing every factory.
+
+**Where would you use it?** Cloud providers, light and dark themes, or database vendors.
+
+**Does it use Factory Method inside?** Often. Each `create...()` method can be one.

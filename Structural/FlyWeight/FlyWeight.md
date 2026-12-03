@@ -1,83 +1,63 @@
-# Flyweight Pattern
+# Flyweight
 
-## Problem
-You need to create a **huge number of similar objects** — e.g. millions of characters in a text editor, or thousands of trees in a forest simulation — and creating a full object for each one wastes massive amounts of memory, most of which is duplicated data.
+> **In one line:** share the common data so many objects use less memory.
 
-## Naive Solution
+## Real-life story
+A forest has one million trees but few kinds. Store "Oak, Green" once. Each tree only remembers its place.
+
+## The problem
 ```java
-public class Tree {
-    private String type;        // "Oak", "Pine", ...
-    private byte[] textureData; // heavy, shared visual data (e.g. several MB)
-    private String color;
-    private int x, y;           // position, unique per tree
-
-    public Tree(String type, byte[] textureData, String color, int x, int y) {
-        this.type = type;
-        this.textureData = textureData;
-        this.color = color;
-        this.x = x;
-        this.y = y;
-    }
-}
+new Tree(10, 20, "Oak", "Green");
+new Tree(50, 60, "Oak", "Green"); // same details stored again
 ```
+In a real game, the repeated part could be a large picture.
+
+## The fix
+| Data | Meaning | In your code |
+|---|---|---|
+| **Intrinsic** | Shared, same for many | `name`, `color` in `TreeType` |
+| **Extrinsic** | Different for each object | `x`, `y` in `Tree` |
+
+`TreeFactory` returns an existing `TreeType` if it has one.
+
+## Code
 ```java
-List<Tree> forest = new ArrayList<>();
-for (int i = 0; i < 1_000_000; i++) {
-    forest.add(new Tree("Oak", loadTexture("oak.png"), "Green", randomX(), randomY()));
-}
-```
-
-## Why It Becomes Problematic
-- Each `Tree` **duplicates** the same heavy `textureData` (potentially megabytes) — with a million trees, you're storing that texture a million times over.
-- Memory usage explodes even though most of the data (type, texture, color) is **identical** across many objects — only position genuinely varies per tree.
-- Loading/copying the same texture repeatedly also wastes CPU and I/O, not just memory.
-- The application may run out of memory or slow to a crawl for something that should be lightweight (rendering many similar things).
-
-## Pattern
-**Flyweight**: minimize memory usage by **sharing** as much data as possible between similar objects, separating shared ("intrinsic") state from unique ("extrinsic") state — intrinsic state is stored once and shared; extrinsic state is passed in from outside each time it's needed.
-
-Key ideas:
-- **Intrinsic state** (shared, context-independent: texture, type, color) lives inside the Flyweight object and is reused.
-- **Extrinsic state** (unique per instance: position) is kept *outside* the Flyweight and supplied by the client when needed.
-- A **Flyweight Factory** ensures identical intrinsic-state objects are created once and reused, never duplicated.
-
-## Java Implementation
-```java
-// Flyweight — holds only shared (intrinsic) state
+// TreeType.java
 public class TreeType {
-    private final String name;
-    private final String color;
-    private final byte[] textureData; // heavy, shared
+    private String name;
+    private String color;
 
-    public TreeType(String name, String color, byte[] textureData) {
+    public TreeType(String name, String color) {
         this.name = name;
         this.color = color;
-        this.textureData = textureData;
     }
 
-    public void draw(int x, int y) { // extrinsic state (x, y) passed in, not stored
-        System.out.println("Drawing " + name + " (" + color + ") at [" + x + "," + y + "]");
-    }
-}
-```
-
-```java
-// Flyweight Factory — ensures each unique TreeType is created only once
-public class TreeTypeFactory {
-    private static final Map<String, TreeType> cache = new HashMap<>();
-
-    public static TreeType get(String name, String color, byte[] textureData) {
-        String key = name + color;
-        return cache.computeIfAbsent(key, k -> new TreeType(name, color, textureData));
+    public void draw(int x, int y) {
+        System.out.println("Drawing tree of type: " + name + " with color: " + color + " at position (" + x + ", " + y + ")");
     }
 }
-```
 
-```java
-// Context object — stores only extrinsic (unique) state + a reference to the shared flyweight
+// TreeFactory.java
+public class TreeFactory {
+    private static final Map<String, TreeType> treeTypes = new HashMap<>();
+
+    public static TreeType getTreeType(String name, String color) {
+        String key = name + "-" + color;
+
+        if (!treeTypes.containsKey(key)) {
+            treeTypes.put(key, new TreeType(name, color));
+            System.out.println("Creating new TreeType: " + name + " with color: " + color);
+        }
+
+        return treeTypes.get(key);
+    }
+}
+
+// Tree.java
 public class Tree {
-    private final int x, y;
-    private final TreeType type; // shared reference, not a copy
+    private int x;
+    private int y;
+    private TreeType type;
 
     public Tree(int x, int y, TreeType type) {
         this.x = x;
@@ -89,57 +69,60 @@ public class Tree {
         type.draw(x, y);
     }
 }
-```
 
-Usage:
-```java
-List<Tree> forest = new ArrayList<>();
-byte[] oakTexture = loadTexture("oak.png"); // loaded ONCE
+// Main.java
+public class Main {
+    public static void main(String[] args) {
+        TreeType Oak = TreeFactory.getTreeType("Oak", "Green");
+        TreeType Pine = TreeFactory.getTreeType("Pine", "Dark Green");
 
-for (int i = 0; i < 1_000_000; i++) {
-    TreeType oakType = TreeTypeFactory.get("Oak", "Green", oakTexture); // returns the SAME shared instance
-    forest.add(new Tree(randomX(), randomY(), oakType));
-}
-// Only ONE TreeType("Oak", "Green", ...) object exists in memory,
-// referenced by all 1,000,000 Tree objects — massive memory savings.
-```
+        Tree tree1 = new Tree(10, 20, Oak);
+        Tree tree2 = new Tree(30, 40, Pine);
+        Tree tree3 = new Tree(50, 60, Oak); // Reusing the Oak TreeType
+        Tree tree4 = new Tree(70, 80, Pine); // Reusing the Pine TreeType
 
-## Real Spring Example
-Spring's **singleton-scoped beans** are a form of Flyweight at the framework level: stateless services (like a `PriceCalculator` or `TaxService`) are created **once** and shared across every request, instead of instantiating a new one per request — exactly the "share what's common, don't duplicate" idea:
-
-```java
-@Service // singleton by default — ONE shared instance, reused everywhere
-public class TaxCalculator {
-
-    // Stateless, shared "intrinsic" logic — no per-request data stored here
-    public double calculateTax(double amount, String region) {
-        return switch (region) {
-            case "US" -> amount * 0.07;
-            case "EU" -> amount * 0.20;
-            default -> amount * 0.10;
-        };
+        tree1.draw();
+        tree2.draw();
+        tree3.draw();
+        tree4.draw();
     }
 }
 ```
-```java
-@Service
-public class OrderService {
-
-    private final TaxCalculator taxCalculator; // shared flyweight-like singleton
-
-    public OrderService(TaxCalculator taxCalculator) {
-        this.taxCalculator = taxCalculator;
-    }
-
-    public double total(double amount, String region) { // region/amount = extrinsic, passed per-call
-        return amount + taxCalculator.calculateTax(amount, region);
-    }
-}
+Run it from the repo root:
+```bash
+javac -d /tmp/dp Structural/FlyWeight/GameTree/*.java && java -cp /tmp/dp Main
 ```
-`TaxCalculator` holds no per-order state — every order passes in its own `amount`/`region` (extrinsic state) while the shared, stateless logic (intrinsic) lives in one reused instance. This is why Spring beans should generally be **stateless** — it's what makes safely sharing one instance across many requests possible, the same guarantee Flyweight relies on.
+Output:
+```text
+Creating new TreeType: Oak with color: Green
+Creating new TreeType: Pine with color: Dark Green
+Drawing tree of type: Oak with color: Green at position (10, 20)
+Drawing tree of type: Pine with color: Dark Green at position (30, 40)
+Drawing tree of type: Oak with color: Green at position (50, 60)
+Drawing tree of type: Pine with color: Dark Green at position (70, 80)
+```
 
-## When NOT to Use It
-- When object counts are **small** — the complexity of splitting intrinsic/extrinsic state and managing a factory cache isn't worth it if you're only creating hundreds of objects, not millions.
-- When objects **don't actually share much data** — if most fields genuinely vary per instance, there's little to extract as "intrinsic," and Flyweight won't save meaningful memory.
-- When shared flyweight objects need to be **mutable** — since one instance is shared across many contexts, mutating it affects everyone using it; flyweights must stay immutable or thread-unsafe bugs follow.
-- When the extra indirection (factory lookups, passing extrinsic state everywhere) makes code **harder to read** than the memory savings justify — profile first; don't apply Flyweight preemptively without a demonstrated memory problem.
+Four trees, but only **two** `TreeType` objects.
+
+## In Java and Spring
+- The Java String pool shares text literals.
+- `Integer.valueOf()` shares values from -128 to 127.
+- Spring does not have a well-known direct example. Its shared singleton beans save objects, but are not really Flyweights.
+
+## When to use it
+- **Use it** for a huge number of objects with much repeated data.
+- **Avoid it** for a few objects. It adds work for little gain.
+
+## Remember
+- Shared data must **never change**. Changing one oak type would change every oak.
+- `HashMap` is not safe for many threads. Use `ConcurrentHashMap.computeIfAbsent()` there.
+- A cache that never removes items can keep growing.
+
+## Interview questions
+**Intrinsic or extrinsic?** Intrinsic is shared. Extrinsic belongs to each use.
+
+**Why is `Integer a = 127, b = 127; a == b` true, but for 128 usually false?** Java shares small `Integer` values. Use `equals()` to compare them.
+
+**Flyweight or Singleton?** Flyweight has one shared object per **kind**. Singleton has one per **class**.
+
+**Flyweight or object pool?** Many users share a Flyweight at the same time. A pool lends an object to one user and takes it back.

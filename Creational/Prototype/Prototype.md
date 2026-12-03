@@ -1,125 +1,116 @@
-# Prototype Pattern
+# Prototype
 
-## Problem
-You need to create a new object that's **almost identical** to an existing one (a document template, a game character, a config object with heavy setup), and creating it from scratch is expensive or repetitive.
+> **In one line:** make a new object by copying an existing one.
 
-## Naive Solution
+## Real-life story
+You fill in one form, photocopy it, and change only the name on each copy.
+
+## The problem
 ```java
-Report original = new Report();
-original.setTitle("Q3 Sales");
-original.setAuthor("Alex");
-original.loadTemplateFromDisk(); // expensive I/O
-original.setSections(buildDefaultSections()); // expensive computation
-
-// Need a similar report for Q4...
-Report copy = new Report();
-copy.setTitle("Q4 Sales");
-copy.setAuthor("Alex");
-copy.loadTemplateFromDisk();       // redo the expensive work
-copy.setSections(buildDefaultSections()); // redo it again
+Soldier enemy1 = new Soldier("Enemy 1", 100, 20);
+Soldier enemy2 = new Soldier("Enemy 2", 100, 20);
 ```
+We repeat the setup each time. If setup is slow, such as loading a 3D model, we also pay that cost each time.
 
-## Why It Becomes Problematic
-- **Re-running expensive setup** (I/O, computation, network calls) every time you need a "mostly the same" object wastes time and resources.
-- Constructor logic may depend on the object's **internal/private state** that the caller doesn't have access to (or shouldn't need to know about) — so recreating it externally isn't always possible.
-- Duplicated setup code spreads across the app wherever a similar object is needed — violates DRY.
-- If the class has many fields, manually copying each one field-by-field via setters is tedious and error-prone (easy to forget one).
+## The fix
+The object knows how to copy itself. Make one ready object, then call `clone()`.
 
-## Pattern
-**Prototype**: create new objects by **cloning an existing instance** (the "prototype") instead of instantiating from scratch, then only tweak the fields that differ.
-
-Key ideas:
-- The class implements a `clone()` method (or a `copy` constructor) that produces a duplicate of itself.
-- Cloning bypasses expensive re-initialization — the new object starts as a copy of already-configured state.
-- Caller clones the prototype, then modifies just what's different.
-
-## Java Implementation
+## Code
 ```java
-public class Report implements Cloneable {
-    private String title;
-    private String author;
-    private List<String> sections;
+// Prototype.java
+public interface Prototype<T> {
+    T clone();
+}
 
-    public Report(String title, String author) {
-        this.title = title;
-        this.author = author;
-        this.sections = loadDefaultSections(); // expensive setup, done once
-    }
+// Soldier.java
+public class Soldier implements Prototype<Soldier> {
 
-    private List<String> loadDefaultSections() {
-        // simulate expensive work: I/O, computation, etc.
-        return new ArrayList<>(List.of("Summary", "Charts", "Appendix"));
+    String name;
+    int health;
+    int attack;
+
+    public Soldier(String name, int health, int attack) {
+        this.name = name;
+        this.health = health;
+        this.attack = attack;
     }
 
     @Override
-    public Report clone() {
-        try {
-            Report copy = (Report) super.clone();
-            copy.sections = new ArrayList<>(this.sections); // deep-copy mutable fields
-            return copy;
-        } catch (CloneNotSupportedException e) {
-            throw new AssertionError(e); // won't happen, we implement Cloneable
-        }
+    public Soldier clone() {
+        return new Soldier(this.name, this.health, this.attack);
     }
 
-    public void setTitle(String title) { this.title = title; }
-    public String getTitle() { return title; }
+    void display() {
+        System.out.println("Soldier Name: " + name);
+        System.out.println("Health: " + health);
+        System.out.println("Attack: " + attack);
+    }
 }
-```
 
-Usage:
-```java
-Report q3Report = new Report("Q3 Sales", "Alex"); // expensive setup happens once
+// Main.java
+public class Main {
+    public static void main(String args[]) {
+        Soldier prototype = new Soldier("Prototype", 100, 20);
 
-Report q4Report = q3Report.clone(); // cheap copy, no re-setup
-q4Report.setTitle("Q4 Sales");      // only change what's different
-```
+        Soldier enemy1 = prototype.clone();
+        enemy1.name = "Enemy 1";
 
-> **Note on `Cloneable`:** Java's built-in `Cloneable`/`clone()` is notoriously clunky (shallow copy by default, checked exception, no interface contract on `clone()` itself). Many real codebases prefer a **copy constructor** instead:
-```java
-public Report(Report other) {
-    this.title = other.title;
-    this.author = other.author;
-    this.sections = new ArrayList<>(other.sections);
-}
-// usage: Report q4Report = new Report(q3Report);
-```
-Both express the same Prototype idea — the copy constructor is just a more idiomatic Java implementation.
+        Soldier enemy2 = prototype.clone();
+        enemy2.name = "Enemy 2";
 
-## Real Spring Example
-Spring exposes Prototype directly as a **bean scope**, distinct from the default singleton scope:
-
-```java
-@Component
-@Scope("prototype")
-public class ShoppingCart {
-    private final List<String> items = new ArrayList<>();
-
-    public void addItem(String item) {
-        items.add(item);
+        prototype.display();
+        enemy1.display();
+        enemy2.display();
     }
 }
 ```
-```java
-@Service
-public class CheckoutService {
-
-    private final ApplicationContext context;
-
-    public CheckoutService(ApplicationContext context) {
-        this.context = context;
-    }
-
-    public ShoppingCart newCart() {
-        // Spring returns a FRESH instance every time, not a shared singleton
-        return context.getBean(ShoppingCart.class);
-    }
-}
+Run it from the repo root:
+```bash
+javac -sourcepath . -d /tmp/dp Creational/Prototype/Soldier/*.java && java -cp /tmp/dp Creational.Prototype.Soldier.Main
 ```
-Each call to `getBean(ShoppingCart.class)` produces a brand-new instance — exactly the "give me a new object based on a template configuration" idea Prototype embodies, just managed by the container instead of a manual `clone()` call. (Spring doesn't literally clone an existing instance here — it re-runs bean creation — but the *scope* concept, "one fresh copy per request," is the same problem Prototype solves.)
+Output:
+```text
+Soldier Name: Prototype
+Health: 100
+Attack: 20
+Soldier Name: Enemy 1
+Health: 100
+Attack: 20
+Soldier Name: Enemy 2
+Health: 100
+Attack: 20
+```
 
-## When NOT to Use It
-- When object creation is **cheap** — cloning adds complexity for no real performance benefit.
-- When the object holds resources that **shouldn't be duplicated** blindly — e.g. an open database connection or file handle; cloning those naively causes bugs (two objects pointing at the same resource, or both trying to close it).
-- When deep-copy logic becomes complicated (nested objects, circular references) — the `clone()`/copy-constructor maintenance burden can outweigh the benefit; a Builder or plain constructor may be clearer.
-- When mutable shared state inside the prototype is easy to forget to deep-copy — a shallow copy bug (two "independent" objects secretly sharing a `List` or `Map`) is a classic, hard-to-spot source of errors.
+Changing `enemy1.name` does not change the prototype.
+
+## Shallow copy and deep copy
+Suppose a soldier also had a `List<String> weapons` (not in your code):
+```java
+copy.weapons = this.weapons;                  // shared list
+copy.weapons = new ArrayList<>(this.weapons); // separate list
+```
+- **Shallow:** the copy points at the same inner object. Giving one soldier a sword gives it to both.
+- **Deep:** the inner objects that can change are copied too.
+
+Your `Soldier` has only a `String` and numbers. Strings cannot change, so a simple copy is safe.
+
+## In Java and Spring
+- Java: `Object.clone()` and copy constructors such as `new ArrayList<>(oldList)`.
+- Spring: `@Scope("prototype")` gives a new bean each time one is requested. It **does not copy** an old bean, despite the name.
+
+## When to use it
+- **Use it** when setup is expensive or objects are nearly identical.
+- **Avoid it** when a constructor is easy, or the object holds files or connections.
+
+## Remember
+- Always ask: "Is there an inner object that can change?" If yes, think about a deep copy.
+- A copy constructor is often clearer than Java's `Cloneable`.
+
+## Interview questions
+**Shallow or deep copy?** Shallow shares inner objects. Deep copies those that can change.
+
+**Why is `Cloneable` disliked?** It has no `clone()` method, skips constructors, and is shallow by default.
+
+**Why does your `Soldier` not use `Cloneable`?** It has its own `Prototype<T>` interface and makes the copy with a constructor.
+
+**What happens when a singleton Spring bean receives a prototype bean?** It normally receives it once and keeps it. Use `ObjectProvider` to get a new one each time.

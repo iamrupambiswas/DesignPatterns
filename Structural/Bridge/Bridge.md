@@ -1,156 +1,188 @@
-# Bridge Pattern
+# Bridge
 
-## Problem
-You have a class hierarchy with **two independent dimensions** that both vary — e.g. `Shape` (Circle, Square) that can be rendered in different ways (`VectorRenderer`, `RasterRenderer`), or `Notification` type (Email, SMS) combined with `Priority` level. You want to combine them freely without an explosion of subclasses.
+> **In one line:** when two things vary separately, connect them with a field, not with inheritance.
 
-## Naive Solution
-```java
-public class VectorCircle extends Shape { ... }
-public class RasterCircle extends Shape { ... }
-public class VectorSquare extends Shape { ... }
-public class RasterSquare extends Shape { ... }
+## Real-life story
+One remote style can work with a Sony or Samsung TV. A company can improve remotes without rebuilding TVs.
+
+## The problem
+```text
+BasicSonyRemote   SmartSonyRemote
+BasicSamsungRemote   SmartSamsungRemote
 ```
-Every new shape × every new renderer = a new class.
+2 remotes x 2 TVs = 4 classes. With 5 remotes and 10 TVs you need **50**. With Bridge you need 5 + 10 = **15**, plus the two base types.
 
-## Why It Becomes Problematic
-- **Combinatorial explosion**: 2 shapes × 2 renderers = 4 classes. Add a `Triangle` and a `GpuRenderer` → 3 × 3 = 9 classes. It grows multiplicatively, not additively.
-- The two concerns (**what shape** vs **how it's drawn**) are tangled into a single inheritance chain — you can't change rendering strategy without touching every shape subclass.
-- Duplicated logic: `VectorCircle` and `VectorSquare` likely share rendering setup code that gets copy-pasted instead of reused.
-- Adding a feature to "how it's rendered" (e.g. anti-aliasing) means editing every single leaf subclass.
+## The fix
+| Side | In your code |
+|---|---|
+| What you use (abstraction) | `Remote`: Basic, Smart |
+| What does the work (implementation) | `Device`: Sony, Samsung |
+| The bridge | the `device` field inside `Remote` |
 
-## Pattern
-**Bridge**: decouple an abstraction from its implementation so the two can vary independently — split one bloated hierarchy into two smaller, separate hierarchies connected by composition (a "bridge") instead of inheritance.
-
-Key ideas:
-- The **abstraction** (`Shape`) holds a reference to an **implementor** interface (`Renderer`), instead of extending a combined subclass.
-- Concrete abstractions (`Circle`, `Square`) and concrete implementors (`VectorRenderer`, `RasterRenderer`) vary independently.
-- Any abstraction can be paired with any implementor at runtime — combinations become `N + M` classes instead of `N × M`.
-
-## Java Implementation
+## Code
 ```java
-// Implementor hierarchy — "how it's drawn"
-public interface Renderer {
-    void renderCircle(float radius);
-    void renderSquare(float side);
+// Device.java
+public interface Device {
+    void turnOn();
+    void openApp(String app);
 }
 
-public class VectorRenderer implements Renderer {
-    public void renderCircle(float radius) {
-        System.out.println("Drawing circle as vector, radius " + radius);
+// SonyTv.java
+public class SonyTv implements Device {
+
+    @Override
+    public void turnOn() {
+        System.out.println("Sony TV: turned on");
     }
-    public void renderSquare(float side) {
-        System.out.println("Drawing square as vector, side " + side);
+
+    @Override
+    public void openApp(String app) {
+        System.out.println("Sony TV: opening " + app);
     }
 }
 
-public class RasterRenderer implements Renderer {
-    public void renderCircle(float radius) {
-        System.out.println("Drawing circle as pixels, radius " + radius);
+// SamsungTv.java
+public class SamsungTv implements Device {
+
+    @Override
+    public void turnOn() {
+        System.out.println("Samsung TV: turned on");
     }
-    public void renderSquare(float side) {
-        System.out.println("Drawing square as pixels, side " + side);
+
+    @Override
+    public void openApp(String app) {
+        System.out.println("Samsung TV: opening " + app);
+    }
+}
+
+// Remote.java
+public abstract class Remote {
+
+    protected final Device device; // the bridge
+
+    protected Remote(Device device) {
+        this.device = device;
+    }
+
+    public abstract void use();
+}
+
+// BasicRemote.java
+public class BasicRemote extends Remote {
+
+    public BasicRemote(Device device) {
+        super(device);
+    }
+
+    @Override
+    public void use() {
+        System.out.println("Using basic remote!");
+        device.turnOn();
+    }
+}
+
+// SmartRemote.java
+public class SmartRemote extends Remote {
+
+    public SmartRemote(Device device) {
+        super(device);
+    }
+
+    @Override
+    public void use() {
+        System.out.println("Using smart remote!");
+        device.turnOn();
+        device.openApp("YouTube");
+    }
+}
+
+// Main.java
+public class Main {
+    public static void main(String[] args) {
+        Remote basicSony = new BasicRemote(new SonyTv());
+        Remote smartSamsung = new SmartRemote(new SamsungTv());
+
+        basicSony.use();
+        smartSamsung.use();
     }
 }
 ```
+Run it from the repo root:
+```bash
+javac -sourcepath . -d /tmp/dp Structural/Bridge/RemoteAndDevice/*.java && java -cp /tmp/dp Structural.Bridge.RemoteAndDevice.Main
+```
+Output:
+```text
+Using basic remote!
+Sony TV: turned on
+Using smart remote!
+Samsung TV: turned on
+Samsung TV: opening YouTube
+```
+
+## Second example: shape and color
+A shape holds a color, so any shape can use any color.
 
 ```java
-// Abstraction hierarchy — "what shape it is"
+// Color.java
+public interface Color {
+    void applyColor();
+}
+
+// Shape.java
 public abstract class Shape {
-    protected Renderer renderer; // the "bridge"
+    protected Color color;
 
-    protected Shape(Renderer renderer) {
-        this.renderer = renderer;
+    public Shape(Color color) {
+        this.color = color;
     }
 
-    public abstract void draw();
+    abstract void draw();
 }
 
+// Circle.java
 public class Circle extends Shape {
-    private final float radius;
 
-    public Circle(Renderer renderer, float radius) {
-        super(renderer);
-        this.radius = radius;
+    public Circle(Color color) {
+        super(color);
     }
 
-    public void draw() {
-        renderer.renderCircle(radius);
+    @Override
+    void draw() {
+        System.out.println("Drawing circle!");
+        color.applyColor();
     }
-}
-
-public class Square extends Shape {
-    private final float side;
-
-    public Square(Renderer renderer, float side) {
-        super(renderer);
-        this.side = side;
-    }
-
-    public void draw() {
-        renderer.renderSquare(side);
-    }
+    
 }
 ```
-
-Usage:
-```java
-Shape vectorCircle = new Circle(new VectorRenderer(), 5.0f);
-Shape rasterSquare = new Square(new RasterRenderer(), 3.0f);
-
-vectorCircle.draw(); // Drawing circle as vector, radius 5.0
-rasterSquare.draw(); // Drawing square as pixels, side 3.0
-
-// Add a GpuRenderer later? Just implement Renderer — zero new Shape classes needed.
+Run it from the repo root:
+```bash
+javac -d /tmp/dp Structural/Bridge/ColorAndShape/*.java && java -cp /tmp/dp Main
+```
+Output:
+```text
+Drawing circle!
+Applying red color
+Drawing square!
+Applying blue color
 ```
 
-## Real Spring Example
-Spring's `JdbcTemplate` + `DataSource` split reflects a Bridge-like separation: `JdbcTemplate` (the abstraction — "how you query") is decoupled from the actual database connection mechanism (`DataSource` — the implementor), and either side can vary independently. A more explicit application-level example:
+## In Java and Spring
+- Java: JDBC is a common example. Your code uses the JDBC API while different drivers talk to different databases.
+- Spring: `JdbcTemplate` works with any `DataSource`.
 
-```java
-// Implementor — "how messages are actually delivered"
-public interface MessageSender {
-    void sendRaw(String recipient, String content);
-}
+## When to use it
+- **Use it** when you can say "X can be combined with any Y."
+- **Avoid it** when only one side changes. A normal interface is enough.
 
-@Component
-public class SmtpSender implements MessageSender {
-    public void sendRaw(String recipient, String content) {
-        System.out.println("SMTP -> " + recipient + ": " + content);
-    }
-}
+## Remember
+- Keyword: **two things that grow separately**.
+- The high-level side (`Remote`) holds the low-level side (`Device`).
+- Multiplication of classes becomes addition.
 
-@Component
-public class TwilioSender implements MessageSender {
-    public void sendRaw(String recipient, String content) {
-        System.out.println("Twilio -> " + recipient + ": " + content);
-    }
-}
-```
-```java
-// Abstraction — "what kind of notification it is"
-public abstract class Notification {
-    protected final MessageSender sender; // the bridge
+## Interview questions
+**Bridge or Adapter?** Bridge is planned early to keep two sides separate. Adapter fixes a mismatch later.
 
-    protected Notification(MessageSender sender) {
-        this.sender = sender;
-    }
+**Bridge or Strategy?** The code looks similar. Bridge separates two class families. Strategy swaps one algorithm.
 
-    public abstract void notify(String recipient, String message);
-}
-
-@Component
-public class UrgentNotification extends Notification {
-    public UrgentNotification(SmtpSender sender) { super(sender); }
-
-    public void notify(String recipient, String message) {
-        sender.sendRaw(recipient, "[URGENT] " + message);
-    }
-}
-```
-The delivery mechanism (`SmtpSender` vs `TwilioSender`) and the notification type (`UrgentNotification` vs a future `ReminderNotification`) evolve independently, and Spring's DI wires whichever combination is needed — no combinatorial subclass explosion.
-
-## When NOT to Use It
-- When you only have **one dimension of variation**, not two — plain inheritance or Strategy is simpler; Bridge solves a problem you don't have yet.
-- When the hierarchy is small and unlikely to grow — the extra indirection (abstraction + implementor interfaces) adds complexity without a real payoff.
-- When introducing Bridge speculatively "in case we need it later" — this is over-engineering; add the bridge when the second dimension of variation actually appears, not before.
-- When the two "dimensions" aren't really independent — if changing one always requires changing the other in lockstep, they're not separate axes and don't need decoupling.
+**How do you spot the need for it?** Class names join two ideas, such as `RedCircle`, `BlueCircle`, and `RedSquare`.

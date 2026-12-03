@@ -1,134 +1,185 @@
-# Factory Pattern
+# Factory
 
-## Problem
-You need to create objects, but the **exact type to create depends on some condition** (input, config, environment) — e.g. sending a notification via `Email`, `SMS`, or `Push`, decided at runtime.
+> **In one line:** ask a factory for an object instead of writing `new` everywhere.
 
-## Naive Solution
+## Real-life story
+In a restaurant you say "one pizza." The kitchen decides how to make it. You never enter the kitchen.
+
+## The problem
 ```java
-public class NotificationService {
+if (type.equals("PDF")) {
+    new PdfParser().parse(data);
+} else if (type.equals("CSV")) {
+    new CsvParser().parse(data);
+}
+```
+If five classes contain this code, adding Excel means changing five classes.
 
-    public void send(String type, String message) {
-        if (type.equals("EMAIL")) {
-            EmailNotification n = new EmailNotification();
-            n.send(message);
-        } else if (type.equals("SMS")) {
-            SmsNotification n = new SmsNotification();
-            n.send(message);
-        } else if (type.equals("PUSH")) {
-            PushNotification n = new PushNotification();
-            n.send(message);
+## Two kinds you must know
+| | Simple Factory | Factory Method |
+|---|---|---|
+| How it picks | `if` or `switch` | A subclass decides |
+| To add Excel | Edit the factory | Add a new subclass |
+| One of the 23 classic patterns? | No | Yes |
+| Your example | `DocumentParserFactory` | `ImportJob` |
+
+## Code 1: Simple Factory
+```java
+// DocumentParser.java
+public interface DocumentParser {
+    void parse(byte[] data);
+}
+
+// PdfParser.java
+public class PdfParser implements DocumentParser {
+    @Override
+    public void parse(byte[] data) {
+        System.out.println("Extracted text content from PDF file!");
+    }
+}
+
+// CsvParser.java
+public class CsvParser implements DocumentParser {
+    @Override
+    public void parse(byte[] data) {
+        System.out.println("Extracted text content from CSV file!");
+    }
+}
+
+// DocumentParserFactory.java
+public class DocumentParserFactory {
+    public DocumentParser createParser(String type) {
+        if(type.equals("PDF")) {
+            return new PdfParser();
         }
+        if(type.equals("CSV")) {
+            return new CsvParser();
+        }
+        throw new IllegalArgumentException("Invalid type!");
+    }
+}
+
+// Main.java
+public class Main {
+    public static void main(String[] args) {
+
+        DocumentParserFactory documentParserFactory = new DocumentParserFactory();
+        DocumentParser pdfParser = documentParserFactory.createParser("PDF");
+        pdfParser.parse(null);
+        DocumentParser csvParser = documentParserFactory.createParser("CSV");
+        csvParser.parse(null);
     }
 }
 ```
-
-## Why It Becomes Problematic
-- **Object creation logic is scattered and duplicated** wherever a notification is needed — every caller repeats the same if/else.
-- Violates the **Open/Closed Principle**: adding a new type (`WhatsAppNotification`) means editing this method (and every other place with similar logic) instead of just adding a new class.
-- `NotificationService` is tightly coupled to every concrete class (`EmailNotification`, `SmsNotification`, ...) — hard to test, hard to swap implementations.
-- Mixing "which object to create" with "what to do with it" makes the method do too much.
-
-## Pattern
-**Factory**: centralize object-creation logic in one place, so callers ask "give me an object that fits X" without knowing the concrete class being instantiated.
-
-Key ideas:
-- Define a common interface/abstract type for the products.
-- A factory method (or class) decides which concrete implementation to instantiate.
-- Client code depends only on the interface + the factory, never on concrete classes directly.
-
-## Java Implementation
-```java
-public interface Notification {
-    void send(String message);
-}
-
-public class EmailNotification implements Notification {
-    public void send(String message) {
-        System.out.println("Email sent: " + message);
-    }
-}
-
-public class SmsNotification implements Notification {
-    public void send(String message) {
-        System.out.println("SMS sent: " + message);
-    }
-}
-
-public class PushNotification implements Notification {
-    public void send(String message) {
-        System.out.println("Push sent: " + message);
-    }
-}
+Run it from the repo root:
+```bash
+javac -sourcepath . -d /tmp/dp Creational/Factory/*.java && java -cp /tmp/dp Creational.Factory.Main
 ```
+Output:
+```text
+Extracted text content from PDF file!
+Extracted text content from CSV file!
+```
+
+`NotificationSystem` (Email, SMS) and `PaymentSystem` (UPI, Credit Card) work the same way.
+
+## Code 2: Factory Method
+The parent class knows the steps. Each child chooses the parser.
 
 ```java
-public class NotificationFactory {
+// ImportJob.java
+public abstract class ImportJob {
 
-    public static Notification create(String type) {
-        return switch (type) {
-            case "EMAIL" -> new EmailNotification();
-            case "SMS" -> new SmsNotification();
-            case "PUSH" -> new PushNotification();
-            default -> throw new IllegalArgumentException("Unknown type: " + type);
-        };
+    // The factory method: subclasses decide which parser to create
+    protected abstract DocumentParser createParser();
+
+    public void run(byte[] data) {
+        System.out.println("Import started");
+        createParser().parse(data);
+        System.out.println("Import finished");
+    }
+}
+
+// PdfImportJob.java
+public class PdfImportJob extends ImportJob {
+    @Override
+    protected DocumentParser createParser() {
+        return new PdfParser();
+    }
+}
+
+// CsvImportJob.java
+public class CsvImportJob extends ImportJob {
+    @Override
+    protected DocumentParser createParser() {
+        return new CsvParser();
+    }
+}
+
+// Main.java
+public class Main {
+    public static void main(String[] args) {
+        ImportJob pdfJob = new PdfImportJob();
+        pdfJob.run(new byte[0]);
+
+        ImportJob csvJob = new CsvImportJob();
+        csvJob.run(new byte[0]);
     }
 }
 ```
-
-Usage:
-```java
-Notification notification = NotificationFactory.create("EMAIL");
-notification.send("Your order has shipped!");
+Run it from the repo root:
+```bash
+javac -sourcepath . -d /tmp/dp Creational/Factory/FactoryMethodSystem/*.java && java -cp /tmp/dp Creational.Factory.FactoryMethodSystem.Main
+```
+Output:
+```text
+Import started
+Extracted text content from PDF file!
+Import finished
+Import started
+Extracted text content from CSV file!
+Import finished
 ```
 
-Client code no longer knows or cares about `EmailNotification`, `SmsNotification`, etc. — it only depends on the `Notification` interface and the factory.
-
-## Real Spring Example
-Spring uses factories heavily — most obviously, the `ApplicationContext` itself is a factory of beans (`BeanFactory`). A common app-level pattern:
-
-```java
-public interface PaymentGateway {
-    void pay(double amount);
-}
-
-@Component("stripeGateway")
-public class StripeGateway implements PaymentGateway {
-    public void pay(double amount) { /* ... */ }
-}
-
-@Component("paypalGateway")
-public class PaypalGateway implements PaymentGateway {
-    public void pay(double amount) { /* ... */ }
-}
-```
+## In Java and Spring
+- Java: `Calendar.getInstance()` picks a class for you. `Collection.iterator()` is a Factory Method.
+- Spring: `BeanFactory` creates and hands out beans.
+- Spring can collect every parser into a map, so there is no `if` chain:
 ```java
 @Service
-public class PaymentGatewayFactory {
+class ParserRegistry {
+    private final Map<String, DocumentParser> parsers; // key = bean name
 
-    private final Map<String, PaymentGateway> gateways;
-
-    // Spring injects ALL PaymentGateway beans into a Map, keyed by bean name
-    public PaymentGatewayFactory(Map<String, PaymentGateway> gateways) {
-        this.gateways = gateways;
+    ParserRegistry(Map<String, DocumentParser> parsers) {
+        this.parsers = parsers;
     }
 
-    public PaymentGateway get(String provider) {
-        PaymentGateway gateway = gateways.get(provider + "Gateway");
-        if (gateway == null) {
-            throw new IllegalArgumentException("Unknown provider: " + provider);
+    DocumentParser get(String name) {
+        DocumentParser parser = parsers.get(name);
+        if (parser == null) {
+            throw new IllegalArgumentException("Unknown parser: " + name);
         }
-        return gateway;
+        return parser;
     }
 }
 ```
-```java
-PaymentGateway gateway = paymentGatewayFactory.get("stripe");
-gateway.pay(49.99);
-```
-This is a very common Spring idiom: let Spring autowire a `Map<String, Interface>` of all implementations, and pick the right one at runtime — no if/else chain, no `new` keyword anywhere in business code.
 
-## When NOT to Use It
-- When there's only **one implementation** and no real variation expected — a factory adds indirection with no benefit.
-- When object creation is trivial (`new Foo()` with no branching logic) — just use `new` directly.
-- When it turns into a **god factory** handling unrelated object families — split by responsibility instead (or consider Abstract Factory if you truly have families of related objects).
-- In Spring apps, when plain **dependency injection** already gives you the right implementation via `@Qualifier` or `@Primary` — you don't always need a manual factory on top of the container.
+## When to use it
+- **Use it** when the exact class is chosen at runtime, or when creating the object takes many steps.
+- **Avoid it** when there is one class and a plain `new` is clear.
+
+## Remember
+- The caller should know the **interface**, not the real class.
+- A factory **creates**. It should not also do the work.
+- Say "Simple Factory" or "Factory Method" in interviews. Plain "Factory" is vague.
+
+## Interview questions
+**Does Simple Factory follow the Open/Closed Principle?** Not fully. The callers stay unchanged, but the factory must be edited for each new type.
+
+**Simple Factory or Factory Method?** Simple Factory picks with a condition. Factory Method lets a subclass pick.
+
+**Factory Method or Abstract Factory?** Factory Method makes one product. Abstract Factory makes a matching set.
+
+**Is a static factory method, such as `List.of()`, the Factory Method pattern?** No. Subclasses do not override it.
+
+**Factory or Strategy?** Factory decides which object to **create**. Strategy decides which behavior to **use**.

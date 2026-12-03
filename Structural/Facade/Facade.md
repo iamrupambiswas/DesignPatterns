@@ -1,152 +1,189 @@
-# Facade Pattern
+# Facade
 
-## Problem
-You need to perform a task that involves **coordinating several complex subsystems** — e.g. placing an order requires checking inventory, charging payment, updating shipping, and sending a notification. Client code that needs to "just place an order" shouldn't have to know all these subsystems intimately.
+> **In one line:** one simple door to many complicated parts.
 
-## Naive Solution
+## Real-life story
+Press "Movie Mode." The projector, sound, and player all start. You do not press ten buttons.
+
+## The problem
+This is your controller without a facade:
+
 ```java
-public class OrderController {
+// OrderControllerWithoutFacade.java
+public class OrderControllerWithoutFacade {
+    public void placeOrder(String productId, double amount) {
 
-    public void placeOrder(String productId, int quantity, String customerId) {
         InventoryService inventory = new InventoryService();
-        if (!inventory.checkStock(productId, quantity)) {
-            throw new RuntimeException("Out of stock");
-        }
-        inventory.reserve(productId, quantity);
-
         PaymentService payment = new PaymentService();
-        String transactionId = payment.charge(customerId, quantity * 10.0);
-
         ShippingService shipping = new ShippingService();
-        shipping.schedule(productId, quantity, customerId);
-
         NotificationService notification = new NotificationService();
-        notification.sendOrderConfirmation(customerId, transactionId);
-    }
-}
-```
 
-## Why It Becomes Problematic
-- Every caller that needs to "place an order" has to know **all four subsystems**, their exact APIs, and the correct order of operations — this logic gets copy-pasted anywhere ordering happens (web controller, batch job, admin tool).
-- `OrderController` is **tightly coupled** to every subsystem's concrete class — a change to `PaymentService`'s API ripples out to every caller.
-- The orchestration logic (check stock → reserve → charge → ship → notify) is business-critical, but it's scattered across client code instead of living in one place.
-- Hard to test in isolation — testing "does placing an order work" means dealing with four real subsystems at once, wherever this logic is duplicated.
-
-## Pattern
-**Facade**: provide a simplified, unified interface to a set of interfaces in a complex subsystem, making the subsystem easier to use without hiding its full power for callers who still need it directly.
-
-Key ideas:
-- One class (`OrderFacade`) exposes a small number of high-level methods (`placeOrder(...)`).
-- Internally, the facade coordinates calls to the subsystem classes in the correct order.
-- Client code depends only on the facade for the common case — subsystems remain accessible directly for callers who need finer control.
-
-## Java Implementation
-```java
-public class InventoryService {
-    public boolean checkStock(String productId, int qty) { return true; }
-    public void reserve(String productId, int qty) { System.out.println("Reserved " + qty + " of " + productId); }
-}
-
-public class PaymentService {
-    public String charge(String customerId, double amount) {
-        System.out.println("Charged " + customerId + ": $" + amount);
-        return "txn-123";
-    }
-}
-
-public class ShippingService {
-    public void schedule(String productId, int qty, String customerId) {
-        System.out.println("Shipping scheduled for " + customerId);
-    }
-}
-
-public class NotificationService {
-    public void sendOrderConfirmation(String customerId, String transactionId) {
-        System.out.println("Confirmation sent for " + transactionId);
-    }
-}
-```
-
-```java
-// Facade — the simple, unified entry point
-public class OrderFacade {
-
-    private final InventoryService inventory = new InventoryService();
-    private final PaymentService payment = new PaymentService();
-    private final ShippingService shipping = new ShippingService();
-    private final NotificationService notification = new NotificationService();
-
-    public void placeOrder(String productId, int quantity, String customerId, double amount) {
-        if (!inventory.checkStock(productId, quantity)) {
-            throw new IllegalStateException("Out of stock");
+        if (!inventory.checkStock(productId)) {
+            return;
         }
-        inventory.reserve(productId, quantity);
-        String transactionId = payment.charge(customerId, amount);
-        shipping.schedule(productId, quantity, customerId);
-        notification.sendOrderConfirmation(customerId, transactionId);
+
+        if (!payment.processPayment(amount)) {
+            return;
+        }
+
+        shipping.createShipment(productId);
+
+        notification.sendNotification("Order placed successfully");
     }
 }
 ```
 
-Usage:
+It knows four services and their order. If a mobile app needs the same steps, the code is copied.
+
+## The fix
+Put the steps in `OrderFacade`. The controller makes one call.
+
+## Code
 ```java
-OrderFacade orderFacade = new OrderFacade();
-orderFacade.placeOrder("SKU-001", 2, "cust-42", 20.0);
-// One call — all coordination logic lives in ONE place
-```
+// OrderFacade.java
+public class OrderFacade {
+    private InventoryService inventoryService;
+    private PaymentService paymentService;
+    private ShippingService shippingService;
+    private NotificationService notificationService;
 
-## Real Spring Example
-`JdbcTemplate` itself is a Facade over raw JDBC — it hides `Connection`, `PreparedStatement`, `ResultSet` setup/teardown/exception-handling behind simple methods like `queryForObject(...)`. At the application level, a **Service** class commonly acts as a facade over several repositories/clients:
-
-```java
-@Service
-public class OrderFacadeService {
-
-    private final InventoryRepository inventoryRepository;
-    private final PaymentClient paymentClient;
-    private final ShippingService shippingService;
-    private final NotificationService notificationService;
-
-    public OrderFacadeService(InventoryRepository inventoryRepository,
-                               PaymentClient paymentClient,
-                               ShippingService shippingService,
-                               NotificationService notificationService) {
-        this.inventoryRepository = inventoryRepository;
-        this.paymentClient = paymentClient;
-        this.shippingService = shippingService;
-        this.notificationService = notificationService;
+    public OrderFacade() {
+        this.inventoryService = new InventoryService();
+        this.paymentService = new PaymentService();
+        this.shippingService = new ShippingService();
+        this.notificationService = new NotificationService();
     }
 
-    @Transactional
-    public OrderResult placeOrder(OrderRequest request) {
-        inventoryRepository.reserve(request.productId(), request.quantity());
-        String txnId = paymentClient.charge(request.customerId(), request.amount());
-        shippingService.schedule(request);
-        notificationService.sendConfirmation(request.customerId(), txnId);
-        return new OrderResult(txnId);
+    public void placeOrder(String productId, double amount) {
+        if (!inventoryService.checkStock(productId)) {
+            return;
+        }
+
+        if (!paymentService.processPayment(amount)) {
+            return;
+        }
+
+        shippingService.createShipment(productId);
+
+        notificationService.sendNotification("Order placed successfully");
+    }
+}
+
+// OrderControllerWithFacade.java
+public class OrderControllerWithFacade {
+    private OrderFacade orderFacade;
+
+    public OrderControllerWithFacade() {
+        this.orderFacade = new OrderFacade();
+    }
+
+    public void placeOrder(String productId, double amount) {
+        orderFacade.placeOrder(productId, amount);
+    }
+}
+
+// Main.java
+public class Main {
+    public static void main(String[] args) {
+        OrderControllerWithoutFacade orderController = new OrderControllerWithoutFacade();
+        orderController.placeOrder("product123", 100.0);
+
+        OrderControllerWithFacade orderControllerWithFacade = new OrderControllerWithFacade();
+        orderControllerWithFacade.placeOrder("product456", 200.0);
     }
 }
 ```
+Run it from the repo root:
+```bash
+javac -d /tmp/dp Structural/Facade/OrderProcessingSystem/*.java && java -cp /tmp/dp Main
+```
+Output:
+```text
+Checking inventory...
+Processing payment...
+Creating shipment...
+Order placed successfully
+Checking inventory...
+Processing payment...
+Creating shipment...
+Order placed successfully
+```
+
+The steps print twice because `Main` tries both controllers.
+
+## Second example: home theater
 ```java
-@RestController
-public class OrderController {
+// HomeTheaterFacade.java
+class HomeTheaterFacade {
+    private final Projector projector;
+    private final SoundSystem sound;
+    private final StreamingBox player;
 
-    private final OrderFacadeService orderFacadeService;
-
-    public OrderController(OrderFacadeService orderFacadeService) {
-        this.orderFacadeService = orderFacadeService;
+    public HomeTheaterFacade(Projector projector, SoundSystem sound, StreamingBox player) {
+        this.projector = projector;
+        this.sound = sound;
+        this.player = player;
     }
 
-    @PostMapping("/orders")
-    public OrderResult placeOrder(@RequestBody OrderRequest request) {
-        return orderFacadeService.placeOrder(request); // controller stays thin
+    public void watchMovie(String movieTitle) {
+        System.out.println("--- Starting Movie Mode ---");
+        projector.turnOn();
+        projector.setInput("HDMI 1");
+        sound.turnOn();
+        sound.setVolume(15);
+        player.turnOn();
+        player.playMovie(movieTitle);
+        System.out.println("--- Enjoy your movie! ---\n");
+    }
+}
+
+// Main.java
+public class Main {
+    public static void main(String[] args) {
+        Projector projector = new Projector();
+        SoundSystem sound = new SoundSystem();
+        StreamingBox player = new StreamingBox();
+
+        HomeTheaterFacade homeTheater = new HomeTheaterFacade(projector, sound, player);
+        homeTheater.watchMovie("Inception");
     }
 }
 ```
-The controller doesn't know `InventoryRepository`, `PaymentClient`, `ShippingService`, or `NotificationService` exist — it just calls one method on the facade, exactly the simplification Facade is meant to provide.
+Run it from the repo root:
+```bash
+javac -sourcepath . -d /tmp/dp Structural/Facade/HomeTheatre/*.java && java -cp /tmp/dp Structural.Facade.HomeTheatre.Main
+```
+Output:
+```text
+--- Starting Movie Mode ---
+Projector: Turning on...
+Projector: Input set to HDMI 1
+Sound System: Turning on...
+Sound System: Volume set to 15
+Streaming Box: Turning on...
+Streaming Box: Playing 'Inception'
+--- Enjoy your movie! ---
+```
 
-## When NOT to Use It
-- When the subsystem is **already simple** — wrapping a single class with another class that just delegates every call adds a pointless layer.
-- When different callers need **fine-grained control** over subsystem interactions in ways the facade doesn't expose — forcing everything through one rigid high-level method can become limiting; keep subsystem classes accessible directly for those cases.
-- When the facade starts accumulating **unrelated responsibilities** just because "it's the entry point" — this turns it into a god object; keep it focused purely on orchestration/coordination.
-- When over-hiding the subsystem makes debugging harder — if consumers never see what's actually happening underneath, diagnosing issues in the coordinated flow can become more difficult.
+## In Java and Spring
+- SLF4J is a simple logging front for several logging tools.
+- Spring's `JdbcTemplate` hides opening, closing, and error-handling code.
+- A Spring `@Service` can be a facade over smaller services.
+
+## When to use it
+- **Use it** when callers repeat the same steps across many classes.
+- **Avoid it** when it only passes one call to one class.
+
+## Remember
+- It **simplifies**. It does not lock the inner classes away.
+- Watch for a "god class" that knows and does everything.
+- `HomeTheaterFacade` receives its parts, which makes testing easier. `OrderFacade` creates its own; in Spring, pass them in.
+
+## Interview questions
+**Facade or Adapter?** Facade makes a system easier. Adapter makes a mismatched interface fit.
+
+**Facade or Mediator?** Facade calls the parts; they do not know it. In Mediator, the parts know the mediator and talk through it.
+
+**Is an API Gateway a Facade?** Yes, the idea is the same at system level: one entry point to many services.
+
+**Which principle does it support?** The Law of Demeter: know only your close neighbors.

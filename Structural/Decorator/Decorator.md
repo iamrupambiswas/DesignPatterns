@@ -1,124 +1,174 @@
-# Decorator Pattern
+# Decorator
 
-## Problem
-You need to add **extra behavior** to an object dynamically — e.g. a `Coffee` that can optionally have `Milk`, `Sugar`, `Whip` added, each affecting price and description — without hardcoding every possible combination, and without modifying the original class.
+> **In one line:** add features by wrapping an object, without changing its class.
 
-## Naive Solution
-```java
-public class Coffee { ... }
-public class CoffeeWithMilk extends Coffee { ... }
-public class CoffeeWithSugar extends Coffee { ... }
-public class CoffeeWithMilkAndSugar extends Coffee { ... }
-public class CoffeeWithMilkAndSugarAndWhip extends Coffee { ... }
+## Real-life story
+Start with coffee. Add milk, then sugar. Each adds to the cost, and it is still a beverage.
+
+## The problem
+```text
+Coffee, MilkCoffee, SugarCoffee, MilkSugarCoffee ...
 ```
-A subclass for every possible combination of extras.
+With 5 extras there are 2^5 = 32 combinations. One class per combination is too many.
 
-## Why It Becomes Problematic
-- **Combinatorial explosion**: 3 optional extras → up to 8 possible combinations → up to 8 subclasses. Add a 4th extra and it doubles again.
-- Combinations are fixed at compile time — you can't add "extra shot of espresso" to an existing cup **at runtime** based on user choice.
-- Violates the Open/Closed Principle: every new extra means creating new subclasses for every existing combination it should work with.
-- Logic for each extra (price, description) gets duplicated across all the combination subclasses that include it.
+## The fix
+| Role | In your code |
+|---|---|
+| Interface | `Beverage` |
+| Original | `Coffee` |
+| Base wrapper | `BeverageDecorator` |
+| Features | `MilkDecorator`, `SugarDecorator` |
 
-## Pattern
-**Decorator**: attach additional responsibilities to an object dynamically by **wrapping** it in decorator objects that share the same interface as the original — behavior is added by composition, layer by layer, instead of by subclassing every combination.
+A wrapper **is** a `Beverage` and **has** a `Beverage`.
 
-Key ideas:
-- Both the base object and the decorators implement the same common interface.
-- Each decorator **wraps** another object of that same interface and delegates to it, adding its own behavior before/after.
-- Decorators can be stacked in any combination, at runtime, in any order.
-
-## Java Implementation
+## Code
 ```java
-// Common interface
-public interface Coffee {
-    double getCost();
-    String getDescription();
+// Beverage.java
+public interface Beverage {
+    double cost();
+    String description();
 }
 
-// Base component
-public class SimpleCoffee implements Coffee {
-    public double getCost() { return 2.0; }
-    public String getDescription() { return "Coffee"; }
-}
-```
-
-```java
-// Abstract decorator — wraps a Coffee, implements the same interface
-public abstract class CoffeeDecorator implements Coffee {
-    protected final Coffee wrapped;
-
-    protected CoffeeDecorator(Coffee wrapped) {
-        this.wrapped = wrapped;
-    }
-}
-
-// Concrete decorators
-public class MilkDecorator extends CoffeeDecorator {
-    public MilkDecorator(Coffee wrapped) { super(wrapped); }
-
-    public double getCost() { return wrapped.getCost() + 0.5; }
-    public String getDescription() { return wrapped.getDescription() + " + Milk"; }
-}
-
-public class SugarDecorator extends CoffeeDecorator {
-    public SugarDecorator(Coffee wrapped) { super(wrapped); }
-
-    public double getCost() { return wrapped.getCost() + 0.2; }
-    public String getDescription() { return wrapped.getDescription() + " + Sugar"; }
-}
-
-public class WhipDecorator extends CoffeeDecorator {
-    public WhipDecorator(Coffee wrapped) { super(wrapped); }
-
-    public double getCost() { return wrapped.getCost() + 0.7; }
-    public String getDescription() { return wrapped.getDescription() + " + Whip"; }
-}
-```
-
-Usage:
-```java
-Coffee order = new WhipDecorator(new SugarDecorator(new MilkDecorator(new SimpleCoffee())));
-
-System.out.println(order.getDescription()); // Coffee + Milk + Sugar + Whip
-System.out.println(order.getCost());        // 2.0 + 0.5 + 0.2 + 0.7 = 3.4
-```
-Any combination, in any order, chosen at runtime — no new subclass needed for each variant.
-
-## Real Spring Example
-Java's own I/O classes are the classic Decorator example (`new BufferedReader(new InputStreamReader(new FileInputStream(file)))`), and Spring builds on the same idea in its web layer with **request/response wrappers**:
-
-```java
-public class LoggingRequestWrapper extends HttpServletRequestWrapper {
-
-    public LoggingRequestWrapper(HttpServletRequest request) {
-        super(request); // wraps the original request, same interface
+// Coffee.java
+public class Coffee implements Beverage {
+    @Override
+    public double cost() {
+        return 100;
     }
 
     @Override
-    public String getParameter(String name) {
-        String value = super.getParameter(name);
-        System.out.println("Accessed param: " + name + "=" + value);
-        return value;
+    public String description() {
+        return "Coffee";
     }
 }
-```
-```java
-@Component
-public class LoggingFilter extends OncePerRequestFilter {
+
+// BeverageDecorator.java
+abstract class BeverageDecorator implements Beverage {
+    protected Beverage beverage;
+
+    public BeverageDecorator(Beverage beverage) {
+        this.beverage = beverage;
+    }
+}
+
+// MilkDecorator.java
+public class MilkDecorator extends BeverageDecorator {
+    
+    public MilkDecorator(Beverage beverage) {
+        super(beverage);
+    }
 
     @Override
-    protected void doFilterInternal(HttpServletRequest request,
-                                     HttpServletResponse response,
-                                     FilterChain chain) throws ServletException, IOException {
-        HttpServletRequest wrapped = new LoggingRequestWrapper(request); // decorate
-        chain.doFilter(wrapped, response); // rest of the chain uses it transparently
+    public double cost() {
+        return beverage.cost() + 20;
+    }
+
+    @Override
+    public String description() {
+        return beverage.description() + " with Milk";
+    }
+}
+
+// SugarDecorator.java
+public class SugarDecorator extends BeverageDecorator {
+    
+    public SugarDecorator(Beverage beverage) {
+        super(beverage);
+    }
+
+    @Override
+    public double cost() {
+        return beverage.cost() + 10;
+    }
+
+    @Override
+    public String description() {
+        return beverage.description() + " with Sugar";
+    }
+    
+}
+
+// Main.java
+public class Main {
+    public static void main(String[] args) {
+        Beverage coffee = new Coffee();
+        coffee = new MilkDecorator(coffee);
+        coffee = new SugarDecorator(coffee);
+        
+        System.out.println(coffee.description() + " costs $" + coffee.cost());
     }
 }
 ```
-`HttpServletRequestWrapper` implements the same `HttpServletRequest` interface it wraps — downstream filters and controllers use `wrapped` exactly like a normal request, unaware it's been decorated with logging. Spring's `TransactionAwareDataSourceProxy` and `@Cacheable` AOP proxies follow the same underlying idea: wrap the original, add behavior, keep the same interface.
+Run it from the repo root:
+```bash
+javac -sourcepath . -d /tmp/dp Structural/Decorator/Coffee/*.java && java -cp /tmp/dp Structural.Decorator.Coffee.Main
+```
+Output:
+```text
+Coffee with Milk with Sugar costs $130.0
+```
 
-## When NOT to Use It
-- When you only need **one fixed combination** of extra behavior, always — a single subclass or straightforward composition is simpler than a decorator chain.
-- When decorators must be applied in a **specific, order-dependent way** and getting the order wrong silently produces incorrect behavior — the flexibility becomes a footgun; consider Builder or explicit configuration instead.
-- When debugging deeply nested decorator chains — stack traces and object graphs get harder to read the more layers you wrap (`new A(new B(new C(new D(...))))`), which can hurt maintainability.
-- When the "extra behavior" needs access to internals of the wrapped object beyond its public interface — Decorator only works cleanly when everything happens through the shared interface.
+Cost: 100 + 20 + 10 = 130.
+
+## Second example: notifications
+Email is wrapped with WhatsApp and SMS, so one `send()` sends all three.
+
+```java
+// WhatsappDecorator.java
+public class WhatsappDecorator extends NotificationDecorator {
+    
+    public WhatsappDecorator(Notification notification) {
+        super(notification);
+    }
+
+    @Override
+    public void send() {
+        notification.send();
+        System.out.println("Sending WhatsApp notification");
+    }
+}
+
+// Main.java
+public class Main {
+    public static void main(String[] args) {
+        Notification emailNotification = new Email();
+        emailNotification = new WhatsappDecorator(emailNotification);
+        emailNotification = new SmsDecorator(emailNotification);
+
+        emailNotification.send();
+    }
+}
+```
+Run it from the repo root:
+```bash
+javac -sourcepath . -d /tmp/dp Structural/Decorator/NotificationSystem/*.java && java -cp /tmp/dp Structural.Decorator.NotificationSystem.Main
+```
+Output:
+```text
+Sending email notification
+Sending WhatsApp notification
+Sending SMS notification
+```
+
+## In Java and Spring
+- Java: `new BufferedReader(new FileReader("a.txt"))` adds buffering.
+- Java: `Collections.unmodifiableList(list)` adds protection.
+- Spring/Servlet: `HttpServletRequestWrapper` can add to a request.
+
+## When to use it
+- **Use it** for optional features that can be mixed.
+- **Avoid it** when there is one fixed combination, or the order becomes confusing.
+
+## Remember
+- Same interface in, same interface out.
+- Usually call the wrapped object, then add your part.
+- Order can matter: compressing then encrypting is not the same as the reverse.
+
+## Interview questions
+**Decorator or inheritance?** Inheritance is fixed when you write the class. Decorators can be mixed at runtime.
+
+**Decorator or Proxy?** Decorator **adds features**. Proxy **controls access**.
+
+**Give a Java example.** The `java.io` stream and reader wrappers.
+
+**What is a weakness?** Many small wrappers can be hard to debug, and `==` sees the wrapper, not the original.

@@ -1,140 +1,127 @@
-# Builder Pattern
+# Builder
 
-## Problem
-You need to construct a complex object that has **many optional fields** — e.g. a `User` with name, email, age, address, phone, etc. Some are required, most are optional, and you want readable, safe object creation.
+> **In one line:** build an object step by step, choosing only the options you need.
 
-## Naive Solution
-### Telescoping constructors
+## Real-life story
+At a sandwich shop you must choose the bread. Cheese, sauce, and salad are optional. You say what you want, then get the finished sandwich.
+
+## The problem
 ```java
-public class User {
-    private String name;
-    private String email;
-    private int age;
-    private String address;
-    private String phone;
-
-    public User(String name, String email) { ... }
-    public User(String name, String email, int age) { ... }
-    public User(String name, String email, int age, String address) { ... }
-    public User(String name, String email, int age, String address, String phone) { ... }
-}
+new DatabaseConfig("localhost", 3306, null, null, "Employee");
 ```
-Or a giant setter-based approach:
+What are the two `null` values? A long list is hard to read and easy to mix up. Setters are readable, but the object can be used while only half ready.
+
+## The fix
+1. The main class has a `private` constructor and `final` fields.
+2. A nested `Builder` collects the values.
+3. **Required** values go in the builder's constructor.
+4. **Optional** values have methods that `return this`, so calls can be chained.
+5. `build()` makes the final object.
+
+## Code
 ```java
-User user = new User();
-user.setName("Alex");
-user.setEmail("alex@mail.com");
-user.setAge(30);
-```
+// DatabaseConfig.java
+public class DatabaseConfig {
+    private final String host;
+    private final int port;
+    private final String userName;
+    private final String password;
+    private final String database;
 
-## Why It Becomes Problematic
-- **Telescoping constructors**: unreadable calls like `new User("Alex", "alex@mail.com", 0, null, null)` — you can't tell which argument is which.
-- **Setters**: object is mutable and can exist in a half-built, inconsistent state between `new User()` and the last setter call. Not thread-safe either.
-- Adding a new field means touching every constructor overload or hoping someone remembers to call the right setter.
-- No way to enforce "required fields must be set" at compile time.
-
-## Pattern
-**Builder**: separate the construction of a complex object from its representation, using a step-by-step fluent API, so the same construction process can create different configurations — and the final object is immutable.
-
-Key ideas:
-- Object's constructor is `private`.
-- A nested `Builder` class collects field values via chained methods.
-- `build()` validates and returns the final immutable object.
-
-## Java Implementation
-```java
-public class User {
-    private final String name;
-    private final String email;
-    private final int age;
-    private final String address;
-    private final String phone;
-
-    private User(Builder builder) {
-        this.name = builder.name;
-        this.email = builder.email;
-        this.age = builder.age;
-        this.address = builder.address;
-        this.phone = builder.phone;
+    private DatabaseConfig(Builder builder) {
+        this.host = builder.host;
+        this.port = builder.port;
+        this.userName = builder.userName;
+        this.password = builder.password;
+        this.database = builder.database;
     }
 
     public static class Builder {
-        private final String name;   // required
-        private final String email;  // required
-        private int age;
-        private String address;
-        private String phone;
+        private final String host;
+        private final int port;
+        private String userName = "root";
+        private String password = "root";
+        private String database = "";
 
-        public Builder(String name, String email) {
-            this.name = name;
-            this.email = email;
+        public Builder(String host, int port) {
+            this.host = host;
+            this.port = port;
         }
 
-        public Builder age(int age) {
-            this.age = age;
+        public Builder setUserName(String userName) {
+            this.userName = userName;
             return this;
         }
 
-        public Builder address(String address) {
-            this.address = address;
+        public Builder setPassword(String password) {
+            this.password = password;
             return this;
         }
 
-        public Builder phone(String phone) {
-            this.phone = phone;
+        public Builder setDatabase(String database) {
+            this.database = database;
             return this;
         }
 
-        public User build() {
-            if (name == null || email == null) {
-                throw new IllegalStateException("name and email are required");
-            }
-            return new User(this);
+        public DatabaseConfig build() {
+            return new DatabaseConfig(this);
         }
+    }
+
+    // password is left out on purpose: never print secrets
+    @Override
+    public String toString() {
+        return "DatabaseConfig{host=" + host + ", port=" + port
+            + ", userName=" + userName + ", database=" + database + "}";
+    }
+}
+
+// Main.java
+public class Main {
+    public static void main(String args[]) {
+
+        DatabaseConfig db = new DatabaseConfig.Builder("localhost", 3306)
+            .setDatabase("Employee")
+            .build();
+        System.out.print(db);
     }
 }
 ```
-Usage:
-```java
-User user = new User.Builder("Alex", "alex@mail.com")
-        .age(30)
-        .address("221B Baker Street")
-        .build();
+Run it from the repo root:
+```bash
+javac -sourcepath . -d /tmp/dp Creational/Builder/*.java && java -cp /tmp/dp Creational.Builder.Main
 ```
-Required fields (`name`, `email`) are enforced via the `Builder` constructor; optional fields are chained fluently; the final `User` is fully immutable.
-
-## Real Spring Example
-Spring itself leans on the Builder pattern in a few core places:
-
-```java
-// UriComponentsBuilder — building URLs step by step
-UriComponents uri = UriComponentsBuilder.newInstance()
-        .scheme("https")
-        .host("api.example.com")
-        .path("/orders/{id}")
-        .queryParam("status", "PAID")
-        .build();
+Output:
+```text
+DatabaseConfig{host=localhost, port=3306, userName=root, database=Employee}
 ```
 
-```java
-// ResponseEntity — building HTTP responses
-ResponseEntity<String> response = ResponseEntity
-        .status(HttpStatus.CREATED)
-        .header("X-Trace-Id", traceId)
-        .body("Order created");
-```
+`HttpRequest.java` follows the same shape: URL and method are required; body and timeout are optional. `User.java` is simpler: all its fields are optional and not `final`.
 
-```java
-// MockMvc request builders in tests
-mockMvc.perform(post("/orders")
-        .contentType(MediaType.APPLICATION_JSON)
-        .content(jsonPayload))
-        .andExpect(status().isCreated());
-```
-All of these use the same idea: chained, readable calls that assemble a complex, effectively immutable object at the end.
+## In Java and Spring
+- Java: `StringBuilder`, `HttpRequest.newBuilder()`, and `Stream.builder()`.
+- Spring: `ResponseEntity.status(201).header(...).body(...)` and `UriComponentsBuilder`.
+- Lombok's `@Builder` writes the code for you.
 
-## When NOT to Use It
-- When the object has **few fields** (2-3) — a normal constructor is simpler and the Builder is overkill boilerplate.
-- When fields rarely change and there's no "optional vs required" complexity to manage.
-- When you need mutable objects that change frequently after creation — Builder is meant to produce a finished, often immutable, result.
-- When a simpler alternative fits better, e.g. **static factory methods** for a couple of fixed variants, instead of a full Builder for flexibility you don't need.
+## When to use it
+- **Use it** when there are about four or more fields and many are optional.
+- **Avoid it** for two or three clear fields. Use a constructor or a `record`.
+
+## Remember
+- `build()` is the best place to check that values are valid.
+- Final fields with no setters help make the result safe to share.
+- Real apps should not default to `root`/`root` passwords. Yours is only for learning.
+- `toString()` leaves out the password, because logs should never contain secrets.
+
+## Interview questions
+**What problem does it solve?** Too many constructors, called "telescoping constructors," and half-built objects.
+
+**Why is the Builder `static`?** You need it before the outer object exists.
+
+**Why is the constructor `private`?** So the object can only come from `build()`.
+
+**Builder or Factory?** Factory answers **which** object. Builder answers **how** to put one object together.
+
+**What is a Director?** An optional class that stores common build recipes.
+
+**Is the Builder thread-safe?** Usually not. The finished immutable object is.
