@@ -1,4 +1,4 @@
-package Structural.Printer;
+package Structural.Adapter.Printer;
 
 public class PrinterAdapter implements Printer{
     private LegacyPrinter legacyPrinter;

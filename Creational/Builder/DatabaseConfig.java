@@ -46,4 +46,11 @@ public class DatabaseConfig {
             return new DatabaseConfig(this);
         }
     }
+
+    // password is left out on purpose: never print secrets
+    @Override
+    public String toString() {
+        return "DatabaseConfig{host=" + host + ", port=" + port
+            + ", userName=" + userName + ", database=" + database + "}";
+    }
 }

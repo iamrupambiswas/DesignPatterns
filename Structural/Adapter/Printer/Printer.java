@@ -1,4 +1,4 @@
-package Structural.Printer;
+package Structural.Adapter.Printer;
 
 public interface Printer {
     void print();

@@ -1,13 +1,14 @@
 package Structural.Bridge.RemoteAndDevice;
 
-public class SamsungTv extends Device {
-    public SamsungTv(Remote remote) {
-        super(remote);
+public class SamsungTv implements Device {
+
+    @Override
+    public void turnOn() {
+        System.out.println("Samsung TV: turned on");
     }
 
     @Override
-    public void play() {
-        System.out.println("Playing Samsung TV!");
-        remote.use();
+    public void openApp(String app) {
+        System.out.println("Samsung TV: opening " + app);
     }
 }

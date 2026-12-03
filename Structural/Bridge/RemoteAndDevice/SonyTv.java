@@ -1,13 +1,14 @@
 package Structural.Bridge.RemoteAndDevice;
 
-public class SonyTv extends Device {
-    public SonyTv(Remote remote) {
-        super(remote);
+public class SonyTv implements Device {
+
+    @Override
+    public void turnOn() {
+        System.out.println("Sony TV: turned on");
     }
 
     @Override
-    public void play() {
-        System.out.println("Playing sony TV!");
-        remote.use();
+    public void openApp(String app) {
+        System.out.println("Sony TV: opening " + app);
     }
 }

@@ -39,4 +39,10 @@ public class HttpRequest {
         }
 
     }
+
+    @Override
+    public String toString() {
+        return "HttpRequest{method=" + method + ", url=" + url
+            + ", body=" + body + ", timeout=" + timeout + "}";
+    }
 }

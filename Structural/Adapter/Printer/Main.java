@@ -1,4 +1,4 @@
-package Structural.Printer;
+package Structural.Adapter.Printer;
 
 public class Main {
     public static void main(String[] args) {
